@@ -32,11 +32,13 @@ The `config` multipart field is one stringified JSON object. Schema as documente
 
 ## Field-by-field
 
+The **Required** column applies to `POST` (create). On `PATCH` (update) the config is partial: send only the fields you are changing plus a bumped `version` — omitted fields keep their deployed values.
+
 | Field | Required | Default | Notes |
 |---|---|---|---|
 | `name` | Yes | — | Unique identifier within the environment. The platform prefixes the underlying resources with `Plugin-` (relevant for CloudWatch log group names and DELETE). Choose once; renaming = delete + recreate. |
 | `displayName` | Yes | — | Label shown in the Console. |
-| `version` | Yes | — | Integer. Start at 1, increment on every upload. |
+| `version` | Yes | — | Integer. Start at 1, increment on every upload — include it in every `PATCH`, it is what makes the platform pick up the change. |
 | `runtime` | **Treat as required** | Node runtime (silent) | Lambda runtime id, e.g. `python3.12`, `python3.14`, `nodejs22.x`, `nodejs24.x`, `java21`. **If omitted, the platform silently defaults to Node** — a Python zip then fails at cold start. Always send it, matching the pack script's target version. |
 | `handler` | No | `index.handler` | Entry point. The official seeds use the default — override only for non-seed code. |
 | `timeout` | No | platform default (raised to 60s on 2.4.1+; older docs say 3s) | Seconds, max 900. Raise for slow external calls. |

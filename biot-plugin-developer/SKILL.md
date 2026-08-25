@@ -65,13 +65,13 @@ The Console is the primary path: it validates the form, shows current state, and
 Exact request shapes, curl commands, and a ready Postman collection outline: `references/deploy-api.md`. Summary:
 
 - **Create**: `POST /settings/v2/plugins` — multipart form, fields `code` (the zip) + `config` (stringified JSON).
-- **Update**: `PUT /settings/v2/plugins/{name}` — same multipart shape; `code` is optional, so config-only changes (subscriptions, env vars, timeout) don't need a re-zip. Some deployments also accept `PATCH` — check your version's docs page.
+- **Update**: `PATCH /settings/v2/plugins/{name}` — same multipart shape, but **partial**: send only the fields that changed (e.g. `{ "version": 2 }` plus the zip). `code` is optional too, so config-only changes (subscriptions, env vars, timeout) don't need a re-zip.
 - **Delete**: `DELETE /settings/v2/plugins/{name}`.
 - Auth: admin JWT as `Authorization: Bearer`. Keep the token in an environment variable; never paste tokens into chats, commits, or tickets.
 
 **Always send `runtime` explicitly.** If it is missing, the platform silently defaults to a Node runtime — a Python zip then fails at cold start with `Runtime.ImportModuleError: Cannot find module 'index'`. This is the single most common deploy mistake.
 
-**Keep the config minimal.** Send identity + `runtime` + `subscriptions`, and only override `timeout` / `memorySize` / `handler` / `enabledState` when the plugin actually needs a non-default. Every extra field is drift on the next re-upload.
+**Keep the config minimal.** On create, send identity + `runtime` + `subscriptions`, and only override `timeout` / `memorySize` / `handler` / `enabledState` when the plugin actually needs a non-default. On update, send only the fields you are changing. Every extra field is drift on the next re-upload.
 
 ### 5. Verify it fires
 
@@ -87,8 +87,10 @@ Logging from plugin code is just `print(...)` (Python) / `console.log(...)` (Nod
 ### 6. Update an existing plugin
 
 1. Bump `version` in the config (integer, increment each upload) and keep `name` identical.
-2. Code change → re-pack (step 2) → `PUT` with `code` + `config`, or re-upload in the Console edit form.
-3. Config-only change (subscriptions, env vars, timeout) → `PUT` with `config` only, or edit in the Console.
+2. Code change → re-pack (step 2) → `PATCH` with `code` + a `config` of just `{ "version": <n> }`, or re-upload in the Console edit form.
+3. Config-only change (subscriptions, env vars, timeout) → `PATCH` with `config` only, carrying the bumped `version` and the changed fields — nothing else.
+
+**Send only what changed.** Omitted fields keep their deployed values; re-sending a stale `runtime` or a half-remembered `subscriptions` array is how config silently drifts. Note that object-valued fields (`environmentVariables`, `subscriptions`) are *replaced*, not merged — to add one env var, send the complete new set. `GET /settings/v2/plugins/{name}` shows what is currently deployed.
 4. Re-verify (step 5). Changing subscriptions only takes effect through a re-upload/update — there is no separate subscriptions API for plugins.
 
 ## Troubleshooting

@@ -52,24 +52,35 @@ At first upload the platform auto-provisions the plugin's Service User and stamp
 
 ## Update a plugin
 
-`PUT /settings/v2/plugins/{name}` — same multipart shape. `code` is **optional**: omit it for config-only updates.
+`PATCH /settings/v2/plugins/{name}` — same multipart shape as create, but **partial**: send only the fields you are actually changing. Fields you omit keep their current values; `name` comes from the URL and never needs to be in the body. `code` is optional too — omit it for config-only updates.
+
+Always bump `version` (integer, one per upload) — it is what makes the platform pick up the change.
 
 ```bash
-# Code + config update (bump "version"):
-curl -X PUT "$BIOT_API_URL/settings/v2/plugins/my_plugin" \
+# New code only — re-packed zip, nothing else changed:
+curl -X PATCH "$BIOT_API_URL/settings/v2/plugins/my_plugin" \
   -H "Authorization: Bearer $JWT_TOKEN" \
   -F "code=@/absolute/path/to/plugin.zip" \
-  -F 'config={ "name": "my_plugin", "displayName": "My Plugin", "version": 2, "runtime": "python3.12", "subscriptions": { "notifications": [ { "entityTypeName": "usage-session", "actionName": "_update" } ] } }'
+  -F 'config={ "version": 2 }'
 
-# Config-only update (e.g. new env var), no re-zip:
-curl -X PUT "$BIOT_API_URL/settings/v2/plugins/my_plugin" \
+# One env var changed, no re-zip:
+curl -X PATCH "$BIOT_API_URL/settings/v2/plugins/my_plugin" \
   -H "Authorization: Bearer $JWT_TOKEN" \
-  -F 'config={ "name": "my_plugin", "displayName": "My Plugin", "version": 3, "runtime": "python3.12", "environmentVariables": { "SCORE_THRESHOLD": "70" }, "subscriptions": { "notifications": [ { "entityTypeName": "usage-session", "actionName": "_update" } ] } }'
+  -F 'config={ "version": 3, "environmentVariables": { "SCORE_THRESHOLD": "70" } }'
+
+# Bigger timeout, no re-zip:
+curl -X PATCH "$BIOT_API_URL/settings/v2/plugins/my_plugin" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -F 'config={ "version": 4, "timeout": 60 }'
 ```
 
-Send the **complete** config each time — treat it as a replacement, not a patch. Keep the canonical config JSON as a file in the plugin repo so every upload sends the same reviewed object. (Some deployments also accept `PATCH` on this path; `PUT` is the documented method — check your version's docs.)
+**Send the minimum.** Re-sending unchanged fields is how config drifts: a stale `runtime` or a half-remembered `subscriptions` array silently overwrites what is deployed. Every field you include is a field you are asserting.
+
+**Object-valued fields are replaced, not merged.** `environmentVariables` and `subscriptions` are swapped wholesale for what you send — so to add one variable to an existing set, send the **complete** new set, not just the new key. Read the current config first (`GET /settings/v2/plugins/{name}`) when you are not sure what is deployed.
 
 Updating subscriptions is done exactly this way — there is no separate subscription endpoint for plugins; the platform's dispatcher re-registers the routing from the uploaded config.
+
+> **If `PATCH` is rejected** (405 / 404 on an older environment), that version only implements `PUT` on this path — and `PUT` is a full replacement, so it needs the *complete* config object, not the partial one above. Check `https://docs.biot-med.com/v<BIOT_VERSION>/docs/custom-lambda-deployment` for your version.
 
 ## Delete a plugin
 
@@ -85,7 +96,7 @@ Note the `Plugin-` prefix on delete (the platform's internal resource name). Del
 One collection, three requests, two collection variables (`BIOT_API_URL`, `JWT_TOKEN`):
 
 1. **Upload plugin** — POST `{{BIOT_API_URL}}/settings/v2/plugins`, bearer `{{JWT_TOKEN}}`, formdata: `code` (file) + `config` (text).
-2. **Update plugin** — PUT `{{BIOT_API_URL}}/settings/v2/plugins/<name>`, same body; make `code` optional by disabling the row for config-only runs.
+2. **Update plugin** — PATCH `{{BIOT_API_URL}}/settings/v2/plugins/<name>`, formdata: `config` (text) with only the changed fields + a bumped `version`; add `code` (file) only when the zip changed — disable that row for config-only runs.
 3. **Delete plugin** — DELETE `{{BIOT_API_URL}}/settings/v2/plugins/Plugin-<name>`.
 
-Before each run: set the `code` file path (absolute), paste the current config JSON, refresh `JWT_TOKEN`.
+Before each run: set the `code` file path (absolute), paste the config JSON (full object for the POST, changed fields only for the PATCH), refresh `JWT_TOKEN`.

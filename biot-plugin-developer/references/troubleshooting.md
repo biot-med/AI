@@ -45,12 +45,13 @@ Ordered by how often each one actually happens. For every issue: the symptom you
 - **Cause:** the code overrides the auto-set Service User env vars with stale local values, or a `.env` from local development leaked into the zip.
 - **Fix:** never ship `.env` in the zip (the seeds' pack scripts exclude it — keep it that way); don't set `BIOT_*` variables in `environmentVariables`. The deployed values stamped by the platform are correct.
 
-## 7. Upload rejected (4XX on POST/PUT)
+## 7. Upload rejected (4XX on POST/PATCH)
 
 - **400 with field errors:** the error body names the offending config field — read it; it is usually a type problem (e.g. `version` as string where an integer is expected) or an unknown key for that platform version.
 - **401:** token expired — re-login.
 - **403:** the logged-in user isn't an admin on this environment.
-- **409 / name conflict:** a plugin with that `name` exists — you meant `PUT /settings/v2/plugins/{name}`, not POST.
+- **409 / name conflict:** a plugin with that `name` exists — you meant `PATCH /settings/v2/plugins/{name}`, not POST.
+- **405 / 404 on PATCH:** older environments implement only `PUT` on this path. `PUT` is a full replacement — resend the complete config, not just the changed fields.
 - **413:** zip too large — vendored dev dependencies or test data got in. Rebuild via the pack script.
 
 ## 8. Deleted the plugin but DELETE returned 404

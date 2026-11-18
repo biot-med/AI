@@ -1,0 +1,9 @@
+{
+  "name": "biot-integrator",
+  "version": "0.3.4",
+  "description": "BioT medical device cloud integration assistant — auth, API scaffolding, endpoint lookup, and error diagnosis for any client app",
+  "author": {
+    "name": "BioT"
+  },
+  "keywords": ["biot", "medical-device", "rest-api", "integration", "javascript", "python"]
+}

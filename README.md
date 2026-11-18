@@ -11,7 +11,25 @@ on its own; the skills are what Claude follows when you ask it to do the work.
 - [biot-plugin-developer](biot-plugin-developer/) — develop, deploy, update, and
   troubleshoot BioT plugins (AWS Lambdas hosted and invoked by the platform).
 
-## Installation
+## Plugins
+
+- [biot-integrator](biot-integrator/) — integrate any client app with the BioT
+  REST API: auth module, service layers, endpoint lookup, live calls, and error
+  diagnosis. Commands: `/biot-integrator:auth`, `configure`, `debug`,
+  `endpoint-run`, `endpoint-sample`, `integrate`, `service`.
+
+Plugins install through the repo's marketplace manifest
+([.claude-plugin/marketplace.json](.claude-plugin/marketplace.json)). In Claude
+Code:
+
+```
+/plugin marketplace add biot-med/AI
+/plugin install biot-integrator@biot-med-ai
+```
+
+The repo is private, so your Git credentials need read access to it.
+
+## Installation (skills)
 
 Skills are installed by placing a skill folder — the one holding `SKILL.md` —
 where Claude Code looks for it. There are two locations:

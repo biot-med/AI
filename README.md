@@ -27,8 +27,6 @@ Code:
 /plugin install biot-integrator@biot-med-ai
 ```
 
-The repo is private, so your Git credentials need read access to it.
-
 ## Installation (skills)
 
 Skills are installed by placing a skill folder — the one holding `SKILL.md` —

@@ -127,7 +127,7 @@ After generating the code, run a live test to confirm the integration works agai
 ### Test execution steps
 
 1. **Confirm credentials** — If `BIOT_API_BASE_URL` and credentials are already configured in context, use them. Otherwise ask:
-   - "What is your BioT API base URL? (e.g. https://api.biot-med.com)"
+   - "What is your BioT API base URL? (format: https://api.<env>.biot-med.com)"
    - "Please provide a username and password to run the test (or press skip to generate code only)"
 
 2. **Choose the test strategy** based on the component type — see the table below.

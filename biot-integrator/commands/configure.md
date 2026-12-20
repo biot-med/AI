@@ -12,12 +12,9 @@ Use `AskUserQuestion` to ask:
 **Question**: "What is your BioT REST API base URL?"
 **Header**: "REST API URL"
 
-Provide these options as starting points, but always allow a free-text answer:
-- `https://api.biot-med.com` — BioT production environment (most common)
-- `https://api.staging.biot-med.com` — BioT staging / pre-production environment
-- `https://api.dev.biot-med.com` — BioT development environment
+The URL follows the pattern `https://api.<env>.biot-med.com`, where `<env>` is the user's BioT environment. Show this pattern as the expected format and accept a free-text answer.
 
-If $ARGUMENTS already contains a URL (e.g. `/configure https://my-tenant.biot-med.com`), skip this question and use that value directly.
+If $ARGUMENTS already contains a URL (e.g. `/configure https://api.<env>.biot-med.com`), skip this question and use that value directly.
 
 **Validation**: The value must start with `https://`. If the user provides a URL starting with `http://`, warn them:
 > "BioT requires HTTPS. I've updated the URL to use `https://` — please confirm this is correct."

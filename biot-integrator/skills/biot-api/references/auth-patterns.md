@@ -11,7 +11,7 @@ Complete, production-ready authentication implementations for JavaScript/TypeScr
 ```javascript
 // biot-auth.js
 // ─── BioT Configuration ────────────────────────────────────────────────────
-// Set BIOT_API_BASE_URL to your tenant URL (e.g. https://api.biot-med.com)
+// Set BIOT_API_BASE_URL to your environment's API URL (https://api.<env>.biot-med.com)
 const BIOT_API_BASE_URL = process.env.BIOT_API_BASE_URL
   || window?.BIOT_API_BASE_URL
   || 'https://YOUR_BIOT_API_ENDPOINT';

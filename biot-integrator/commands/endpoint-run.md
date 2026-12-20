@@ -40,7 +40,7 @@ Collect the following using `AskUserQuestion`, one question at a time only if th
 1. **Base URL**
    - Question: "What is your BioT REST API base URL?"
    - Header: "API Base URL"
-   - Options: `https://api.biot-med.com` (production), `https://api.staging.biot-med.com` (staging), `https://api.dev.biot-med.com` (dev)
+   - Expected format: `https://api.<env>.biot-med.com`, where `<env>` is the user's BioT environment (free-text answer)
 
 2. **Username**
    - Question: "What is your BioT username (email address)?"

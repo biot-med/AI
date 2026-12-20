@@ -116,7 +116,7 @@ Always externalise the API base URL. Never hardcode credentials. Use
 environment variables or a config file the user can fill in.
 
 ```
-BIOT_API_BASE_URL=https://your-tenant.biot-med.com
+BIOT_API_BASE_URL=https://api.<env>.biot-med.com
 ```
 
 ---

@@ -32,10 +32,10 @@ No environment variables are required to install the plugin.
 When generating code, the plugin will output a configuration block at the top of each file. Fill in the values for your BioT tenant:
 
 ```
-BIOT_API_BASE_URL=https://your-tenant.biot-med.com
+BIOT_API_BASE_URL=https://api.<env>.biot-med.com
 ```
 
-Find your API base URL in the BioT platform under **Settings → API**.
+Replace `<env>` with your BioT environment. The API base URL follows the pattern `https://api.<env>.biot-med.com`, and the Console for the same environment is at `https://console.<env>.biot-med.com`.
 
 ---
 

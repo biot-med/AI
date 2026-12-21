@@ -1,6 +1,6 @@
 # BioT Customer License
 
-Copyright (c) 2026 BioT Medical Ltd. All rights reserved.
+Copyright (c) 2026 BioT Healthcare Ltd. All rights reserved.
 
 This repository contains Claude skills, plugins, reference documentation, and
 related materials (the "Software") developed by BioT Medical Ltd. ("BioT").

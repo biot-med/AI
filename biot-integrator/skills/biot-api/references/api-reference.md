@@ -18,7 +18,7 @@ All requests must use HTTPS.
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/ums/v2/users/login` | Login with username + password. Returns `accessJwt` and `refreshToken`. |
+| POST | `/ums/v2/users/login` | Login with username + password. Returns `accessJwt` and `refreshJwt`. |
 | POST | `/ums/v2/users/token/refresh` | Exchange refresh token for a new access token. |
 | POST | `/ums/v2/users/logout` | Invalidate current session tokens. |
 | POST | `/ums/v2/users/otp/generate` | Generate OTP code (returns `requestId` + masked phone). |
@@ -32,15 +32,26 @@ All requests must use HTTPS.
 ```
 
 ### Login Response (key fields)
+The refresh endpoint returns the same shape.
 ```json
 {
+  "userId": "<uuid>",
+  "ownerOrganizationId": "<uuid>",
   "accessJwt": {
     "token": "<JWT>",
-    "expiresIn": 3600000
+    "expiration": "2026-01-01T12:00:00Z"
   },
-  "refreshToken": "<refresh-token>",
-  "user": { "_id": "...", "_email": "..." }
+  "refreshJwt": {
+    "token": "<refresh-JWT>",
+    "expiration": "2026-01-02T12:00:00Z"
+  }
 }
+```
+`expiration` is an ISO 8601 date-time string, not a duration. `refreshJwt` can be `null` while an MFA or password-reset step is pending.
+
+### Refresh Request Body
+```json
+{ "refreshToken": "<refreshJwt.token>" }
 ```
 
 ### OTP Flow

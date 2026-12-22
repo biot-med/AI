@@ -34,7 +34,7 @@ const BioTAuth = (() => {
       throw new Error(`Login failed [${res.status}]: ${err.message || res.statusText}`);
     }
     const data = await res.json();
-    _storeTokens(data.accessJwt.token, data.refreshToken, data.accessJwt.expiresIn);
+    _storeTokens(data.accessJwt.token, data.refreshJwt?.token ?? null, data.accessJwt.expiration);
     return data;
   }
 
@@ -57,7 +57,7 @@ const BioTAuth = (() => {
     });
     if (!res.ok) throw new Error(`OTP login failed [${res.status}]`);
     const data = await res.json();
-    _storeTokens(data.accessJwt.token, data.refreshToken, data.accessJwt.expiresIn);
+    _storeTokens(data.accessJwt.token, data.refreshJwt?.token ?? null, data.accessJwt.expiration);
     return data;
   }
 
@@ -75,7 +75,7 @@ const BioTAuth = (() => {
       throw new Error(`Token refresh failed [${res.status}] — re-authentication required`);
     }
     const data = await res.json();
-    _storeTokens(data.accessJwt.token, data.refreshToken, data.accessJwt.expiresIn);
+    _storeTokens(data.accessJwt.token, data.refreshJwt?.token ?? null, data.accessJwt.expiration);
     return data;
   }
 
@@ -116,10 +116,11 @@ const BioTAuth = (() => {
 
   // ─── Private helpers ─────────────────────────────────────────────────────
 
-  function _storeTokens(access, refresh_, expiresInMs) {
+  // `expiration` is accessJwt.expiration: an ISO 8601 date-time string
+  function _storeTokens(access, refresh_, expiration) {
     accessToken = access;
     refreshToken = refresh_;
-    _scheduleRefresh(expiresInMs);
+    _scheduleRefresh(new Date(expiration).getTime() - Date.now());
   }
 
   function _clearTokens() {
@@ -163,10 +164,16 @@ if (typeof module !== 'undefined') module.exports = BioTAuth;
 const BIOT_API_BASE_URL: string =
   process.env.BIOT_API_BASE_URL ?? 'https://YOUR_BIOT_API_ENDPOINT';
 
+interface JwtToken {
+  token: string;
+  expiration: string; // ISO 8601 date-time
+}
+
 interface LoginResponse {
-  accessJwt: { token: string; expiresIn: number };
-  refreshToken: string;
-  user: { _id: string; _email: string };
+  userId: string;
+  ownerOrganizationId: string;
+  accessJwt: JwtToken;
+  refreshJwt: JwtToken | null; // null when an MFA / password-reset step is still pending
 }
 
 class BioTAuthClient {
@@ -182,7 +189,7 @@ class BioTAuthClient {
     });
     if (!res.ok) throw new Error(`Login failed [${res.status}]`);
     const data: LoginResponse = await res.json();
-    this.storeTokens(data.accessJwt.token, data.refreshToken, data.accessJwt.expiresIn);
+    this.storeTokens(data.accessJwt.token, data.refreshJwt?.token ?? null, data.accessJwt.expiration);
     return data;
   }
 
@@ -221,13 +228,14 @@ class BioTAuthClient {
     });
     if (!res.ok) { this.clearTokens(); throw new Error('Refresh failed'); }
     const data: LoginResponse = await res.json();
-    this.storeTokens(data.accessJwt.token, data.refreshToken, data.accessJwt.expiresIn);
+    this.storeTokens(data.accessJwt.token, data.refreshJwt?.token ?? null, data.accessJwt.expiration);
   }
 
-  private storeTokens(access: string, refresh: string, expiresInMs: number): void {
+  private storeTokens(access: string, refresh: string | null, expiration: string): void {
     this.accessToken = access;
     this.refreshToken = refresh;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    const expiresInMs = new Date(expiration).getTime() - Date.now();
     const delay = Math.max(expiresInMs - 60_000, 10_000);
     this.refreshTimer = setTimeout(() => this.refreshTokens().catch(console.warn), delay);
   }
@@ -258,8 +266,9 @@ export const BioTAuth = new BioTAuthClient();
 ```python
 # biot_auth.py
 import os
-import time
 import threading
+from datetime import datetime, timezone
+
 import requests
 
 BIOT_API_BASE_URL = os.environ.get("BIOT_API_BASE_URL", "https://YOUR_BIOT_API_ENDPOINT")
@@ -287,8 +296,8 @@ class BioTAuthClient:
         data = res.json()
         self._store_tokens(
             data["accessJwt"]["token"],
-            data["refreshToken"],
-            data["accessJwt"]["expiresIn"],
+            (data.get("refreshJwt") or {}).get("token"),
+            data["accessJwt"]["expiration"],
         )
         return data
 
@@ -306,8 +315,8 @@ class BioTAuthClient:
         data = res.json()
         self._store_tokens(
             data["accessJwt"]["token"],
-            data["refreshToken"],
-            data["accessJwt"]["expiresIn"],
+            (data.get("refreshJwt") or {}).get("token"),
+            data["accessJwt"]["expiration"],
         )
         return data
 
@@ -361,7 +370,10 @@ class BioTAuthClient:
             **kwargs,
         )
 
-    def _store_tokens(self, access: str, refresh: str, expires_in_ms: int) -> None:
+    def _store_tokens(self, access: str, refresh: str | None, expiration: str) -> None:
+        """`expiration` is accessJwt.expiration: an ISO 8601 date-time string."""
+        expires_at = datetime.fromisoformat(expiration.replace("Z", "+00:00"))
+        expires_in_ms = (expires_at - datetime.now(timezone.utc)).total_seconds() * 1000
         with self._lock:
             self._access_token = access
             self._refresh_token = refresh
@@ -375,7 +387,7 @@ class BioTAuthClient:
                 self._refresh_timer.cancel()
                 self._refresh_timer = None
 
-    def _schedule_refresh(self, expires_in_ms: int) -> None:
+    def _schedule_refresh(self, expires_in_ms: float) -> None:
         if self._refresh_timer:
             self._refresh_timer.cancel()
         delay_seconds = max((expires_in_ms - 60_000) / 1000, 10)
@@ -422,7 +434,7 @@ class BioTAuthClientAsync:
         res.raise_for_status()
         data = res.json()
         self._access_token = data["accessJwt"]["token"]
-        self._refresh_token = data["refreshToken"]
+        self._refresh_token = (data.get("refreshJwt") or {}).get("token")
         return data
 
     async def api_request(self, method: str, path: str, **kwargs) -> dict | None:
@@ -452,7 +464,7 @@ class BioTAuthClientAsync:
         res.raise_for_status()
         data = res.json()
         self._access_token = data["accessJwt"]["token"]
-        self._refresh_token = data["refreshToken"]
+        self._refresh_token = (data.get("refreshJwt") or {}).get("token")
 
     async def logout(self) -> None:
         if self._access_token:

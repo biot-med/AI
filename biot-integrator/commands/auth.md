@@ -12,9 +12,9 @@ If no language is specified, ask the user: "Which language should I generate the
 Produce a self-contained authentication module that includes:
 
 1. **Configuration block** — `BIOT_API_BASE_URL` read from an environment variable, with a clear comment explaining where to find the value (BioT platform → Settings → API)
-2. **login(username, password)** — POST to `/ums/v2/users/login`, stores `accessJwt.token` and `refreshToken`
-3. **refresh()** — POST to `/ums/v2/users/token/refresh`, updates stored tokens
-4. **Auto-refresh scheduling** — refresh 60 seconds before `accessJwt.expiresIn` elapses (minimum 10s delay); use `setTimeout` (JS) or `threading.Timer` (Python)
+2. **login(username, password)** — POST to `/ums/v2/users/login`, stores `accessJwt.token` and `refreshJwt.token` (the response has no top-level `refreshToken` and no `expiresIn`)
+3. **refresh()** — POST to `/ums/v2/users/token/refresh` with body `{ "refreshToken": <refreshJwt.token> }`; the response has the same shape as login, so update both stored tokens
+4. **Auto-refresh scheduling** — refresh 60 seconds before `accessJwt.expiration` (an ISO 8601 date-time string; compute the delay as expiration minus now) (minimum 10s delay); use `setTimeout` (JS) or `threading.Timer` (Python)
 5. **apiFetch / api_request** — authenticated wrapper that attaches `Authorization: Bearer <token>`, handles 401 by refreshing once and retrying, raises a clear error on other failures
 6. **logout()** — POST to `/ums/v2/users/logout` (best-effort), clears stored tokens
 7. **isAuthenticated() / is_authenticated()** — returns whether a valid token is held

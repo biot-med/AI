@@ -47,10 +47,12 @@ pageSize, count } }`. Use `?page=1&pageSize=25` query params to paginate.
 Authentication uses the UMS (User Management Service). The flow is:
 
 1. **Login** → `POST /ums/v2/users/login` with `{ username, password }`
-2. Receive `accessJwt.token` (short-lived JWT) and `refreshToken`
+2. Receive `accessJwt.token` (short-lived JWT) and `refreshJwt.token`; each
+   object also carries `expiration` (an ISO 8601 date-time string)
 3. Include `Authorization: Bearer <accessJwt.token>` on all subsequent requests
-4. **Refresh** → `POST /ums/v2/users/token/refresh` with `{ refreshToken }`
-   before the access token expires (use `accessJwt.expiresIn` ms)
+4. **Refresh** → `POST /ums/v2/users/token/refresh` with
+   `{ "refreshToken": <refreshJwt.token> }` before `accessJwt.expiration`.
+   The response has the same shape as login, so store both new tokens.
 5. **Logout** → `POST /ums/v2/users/logout` to invalidate tokens
 
 Always implement auto-refresh so the user is never interrupted by a 401.

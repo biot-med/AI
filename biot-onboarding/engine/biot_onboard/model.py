@@ -55,26 +55,6 @@ BUILT_IN_REFERENCES = {
     "command": [(*OWNER, True), ("_device", "Device", "device", True)],
 }
 
-# Fixed here, because the tables of an operating system differ from machine to machine.
-MIME_TYPES = {
-    "csv": "text/csv",
-    "dcm": "application/dicom",
-    "gif": "image/gif",
-    "jpeg": "image/jpeg",
-    "jpg": "image/jpeg",
-    "json": "application/json",
-    "mov": "video/quicktime",
-    "mp3": "audio/mpeg",
-    "mp4": "video/mp4",
-    "pdf": "application/pdf",
-    "png": "image/png",
-    "svg": "image/svg+xml",
-    "txt": "text/plain",
-    "wav": "audio/wav",
-    "xml": "application/xml",
-    "zip": "application/zip",
-}
-
 # What an update accepts per attribute group (OpenAPI 2.4.2).
 UPDATE_KEYS = {
     "customAttributes": (
@@ -110,6 +90,9 @@ TEMPLATE_READ_ONLY_KEYS = {
 }
 
 
+MAX_NAME = 36  # of a template or an attribute
+
+
 def digest(value):
     text = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
@@ -127,7 +110,12 @@ def ordered(model):
 
 
 def template_name(model, entity):
-    return f"{model['naming']['prefix']}_{entity['key']}"
+    return f"{model['naming']['prefix']}_{_concept(entity)}"
+
+
+def _concept(part):
+    """What the platform name says. A part that the customer renamed has its own word."""
+    return part.get("concept") or part["key"]
 
 
 def members(entity):
@@ -139,7 +127,8 @@ def names(model):
     """Platform name of every attribute and reference, by (entity key, member key).
 
     Names are unique per entity type, across templates. The first template that uses a concept gets
-    `<prefix>_<concept>`. A later template of the same type gets `<prefix>_<template>_<concept>`.
+    `<prefix>_<concept>`. A later template of the same type gets `<prefix>_<template>_<concept>`,
+    with the template cut short where BioT's limit needs it, or else `<prefix>_<concept>_<number>`.
     A name that is fixed in the model always wins, see `pin_names`.
     """
     prefix = model["naming"]["prefix"]
@@ -154,12 +143,22 @@ def names(model):
         for member in members(entity):
             name = member.get("reuse") or member.get("name")
             if not name:
-                name = f"{prefix}_{member['key']}"
-                if (entity["kind"], name) in used:
-                    name = f"{prefix}_{entity['key']}_{member['key']}"
+                options = _possible_names(prefix, _concept(entity), _concept(member))
+                name = next((n for n in options if (entity["kind"], n) not in used), options[1])
             used.add((entity["kind"], name))
             result[entity["key"], member["key"]] = name
     return result
+
+
+def _possible_names(prefix, entity, member):
+    """Names for a member, best first. The second one may be too long, then lint reports it."""
+    full = f"{prefix}_{entity}_{member}"
+    if len(full) <= MAX_NAME:
+        return [f"{prefix}_{member}", full]
+    room = MAX_NAME - len(f"{prefix}__{member}")
+    cut = [f"{prefix}_{entity[:room].rstrip('_')}_{member}"] if room >= 4 else []
+    numbered = [f"{prefix}_{member[: MAX_NAME - len(prefix) - 4]}_{n}" for n in range(2, 100)]
+    return [f"{prefix}_{member}", *cut, *numbered]
 
 
 def pin_names(model, applied):
@@ -174,7 +173,7 @@ def pin_names(model, applied):
         for member in members(entity):
             if member.get("reuse") or member.get("name"):
                 continue
-            for name in (f"{prefix}_{member['key']}", f"{prefix}_{entity['key']}_{member['key']}"):
+            for name in _possible_names(prefix, _concept(entity), _concept(member)):
                 if name in applied.get(entity["key"], ()):
                     member["name"] = name
                     break
@@ -189,6 +188,7 @@ def translate(model, capabilities=None):
     """
     member_names = names(model)
     entities = {entity["key"]: entity for entity in model["entities"]}
+    sides = _reverse_names(model, entities)
     items = []
     for entity in ordered(model):
         custom = [
@@ -197,7 +197,9 @@ def translate(model, capabilities=None):
             if not a.get("reuse")
         ]
         custom += [
-            _custom_reference(model, entity, r, member_names[entity["key"], r["key"]], entities)
+            _custom_reference(
+                model, entity, r, member_names[entity["key"], r["key"]], entities, sides
+            )
             for r in entity.get("references", [])
         ]
         item = {"entity": entity["key"], "entityType": ENTITY_TYPES[entity["kind"]]}
@@ -234,8 +236,8 @@ def _attribute(attribute, name, capabilities):
         validation["defaultValue"] = attribute["default"]
     if "maxSizeMb" in attribute:
         validation["max"] = attribute["maxSizeMb"]
-    if "extensions" in attribute:
-        validation.update(_file_types(attribute["extensions"], capabilities))
+    if "extensions" in attribute and limits_file_types(capabilities):
+        validation["allowedExtensions"] = attribute["extensions"]
     body = {
         "name": name,
         "displayName": attribute.get("label"),
@@ -267,11 +269,9 @@ def version_tuple(version):
     return tuple(int(part) for part in (version or "0").split(".")[:3] if part.isdigit())
 
 
-def _file_types(extensions, capabilities):
-    """2.4.4 takes extensions. Earlier versions take MIME types (OpenAPI 2.4.2, 2.4.4)."""
-    if version_tuple(capabilities.get("biotVersion")) >= (2, 4, 4):
-        return {"allowedExtensions": extensions}
-    return {"supportedMimeTypes": sorted({MIME_TYPES[e] for e in extensions if e in MIME_TYPES})}
+def limits_file_types(capabilities):
+    """Before 2.4.4 only BioT's own attributes can: a custom one with MIME types is refused."""
+    return version_tuple(capabilities.get("biotVersion")) >= (2, 4, 4)
 
 
 def _reference_body(name, label, mandatory, entity_type, side_name, templates):
@@ -305,7 +305,30 @@ def _built_in_references(model, entity):
     return result
 
 
-def _custom_reference(model, entity, reference, name, entities):
+def _landing_type(reference, entities):
+    target = entities.get(reference["to"])
+    return ENTITY_TYPES[target["kind"]] if target else reference["to"]
+
+
+def _reverse_names(model, entities):
+    """Name of the other side of every custom reference, by (entity key, reference key).
+
+    BioT wants these to be unique per entity type it lands on. A record that belongs to two other
+    records would use its own label twice, so the later one also says what it belongs to.
+    """
+    result, used = {}, set()
+    for entity in ordered(model):
+        for reference in entity.get("references", []):
+            landing = _landing_type(reference, entities)
+            side = _side_name(model, reference.get("reverseLabel", entity["label"]))
+            if "reverseLabel" not in reference and (entity["key"], landing, side) in used:
+                side = f"{side} for {reference['label']}"
+            used.add((entity["key"], landing, side))
+            result[entity["key"], reference["key"]] = side
+    return result
+
+
+def _custom_reference(model, entity, reference, name, entities, sides):
     target = entities.get(reference["to"])
     if target is None or target["kind"] == "patient":
         entity_type = ENTITY_TYPES["patient"] if target else reference["to"]
@@ -313,7 +336,7 @@ def _custom_reference(model, entity, reference, name, entities):
     else:
         entity_type = ENTITY_TYPES[target["kind"]]
         templates = [{"$template": template_name(model, target)}]
-    side = _side_name(model, reference.get("reverseLabel", entity["label"]))
+    side = sides[entity["key"], reference["key"]]
     required = reference.get("required", False)
     body = _reference_body(name, reference["label"], required, entity_type, side, templates)
     return {**body, "type": "REFERENCE", "category": "REGULAR"}
@@ -366,8 +389,12 @@ def attribute_differences(wanted, live):
     want_rules, live_rules = wanted.get("validation", {}), live.get("validation") or {}
     for key in ("mandatory", "unique"):
         compare(key, bool(want_rules.get(key)), bool(live_rules.get(key)))
-    for key in want_rules.keys() - {"mandatory", "unique"}:
+    for key in want_rules.keys() - {"mandatory", "unique", "allowedExtensions"}:
         compare(key, want_rules[key], live_rules.get(key))
+    if "allowedExtensions" in want_rules:
+        # Not permanent: a template made before 2.4.4 has none, and stays the customer's own.
+        have = live_rules.get("allowedExtensions")
+        compare("allowed extensions", want_rules["allowedExtensions"], have, cosmetic)
     if "selectableValues" in wanted:
         have = [option["name"] for option in live.get("selectableValues") or []]
         compare("option list", [option["name"] for option in wanted["selectableValues"]], have)

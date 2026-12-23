@@ -189,8 +189,10 @@ class VirtualDevice:
                 int(self.profile["sessionMinutes"] * 60 // s.get("everySeconds", 60))
                 for s in chosen["measurements"]
             )
-            keys = ", ".join(signal["key"] for signal in chosen["measurements"])
-            lines.append(f"{rows} rows of measurements ({keys}) in one call per {BULK} rows")
+            fields = self.entities[self.owners["measurements"]]["attributes"]
+            titles = {attribute["key"]: attribute["label"] for attribute in fields}
+            shown = ", ".join(titles[signal["key"]] for signal in chosen["measurements"])
+            lines.append(f"{rows} rows of measurements ({shown}) in one call per {BULK} rows")
         for record in chosen["records"]:
             label = self.entities[record["entity"]]["label"]
             lines.append(f"{record.get('count', 1)} x {label}")

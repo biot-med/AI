@@ -81,7 +81,8 @@ export function fieldLists(profile, entity) {
 export const fields = (profile, entity) => fieldLists(profile, entity).flat();
 
 export function slug(text, taken = []) {
-  let key = text.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "");
+  let key = text.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (/^[0-9]/.test(key)) key = `n${key}`; // a name starts with a letter, and a code keeps its digits
   key = key.slice(0, 24).replace(/_+$/, "") || "item";
   for (let number = 2, start = key; taken.includes(key); number += 1) {
     key = `${start.slice(0, 21)}_${number}`;
@@ -93,17 +94,19 @@ export function slug(text, taken = []) {
 // used. `fresh` holds the items of this visit.
 const fresh = new WeakSet();
 
-export function renameEntity(profile, entity, label) {
+export function renameEntity(profile, entity, label, applied = false) {
   const { item } = entity;
   const before = item.label;
   const all = entities(profile);
   const references = (profile.records || []).flatMap((record) => record.references || []);
+  const others = all.filter((other) => other.item !== item).map((other) => other.item);
   if (fresh.has(item) && label.trim()) {
-    const taken = all.filter((other) => other.item !== item).map((other) => other.item.key);
-    const key = slug(label, taken);
+    const key = slug(label, words(others));
     for (const reference of references) if (reference.to === item.key) reference.to = key;
     for (const session of profile.sessions || []) if (session.of === item.key) session.of = key;
     item.key = key;
+  } else if (!applied) {
+    renameConcept(item, label, others);
   }
   for (const reference of references) {
     if (reference.to === item.key && reference.label === before) reference.label = label.slice(0, 36).trim();
@@ -111,12 +114,22 @@ export function renameEntity(profile, entity, label) {
   item.label = label;
 }
 
-export function renameField(profile, entity, field, label) {
-  if (fresh.has(field) && label.trim()) {
-    const others = fields(profile, entity).filter((other) => other !== field);
-    field.key = slug(label, others.map((other) => other.key));
-  }
+export function renameField(profile, entity, field, label, applied = false) {
+  const others = fields(profile, entity).filter((other) => other !== field);
+  if (fresh.has(field) && label.trim()) field.key = slug(label, words(others));
+  else if (!applied) renameConcept(field, label, others);
   field.label = label;
+}
+
+const words = (items) => items.flatMap((item) => [item.key, item.concept].filter(Boolean));
+
+// A part of the starting point keeps its key, which its views, queries and test data use. Its
+// platform name follows the label until the data model is applied.
+function renameConcept(item, label, others) {
+  if (!label.trim() || item.name || item.reuse) return;
+  const concept = slug(label, words(others));
+  if (concept === item.key) delete item.concept;
+  else item.concept = concept;
 }
 
 export function addField(profile, entity) {
@@ -133,6 +146,33 @@ export function addField(profile, entity) {
   fresh.add(field);
   lists[lists.length - 1].push(field);
   return field;
+}
+
+// A link takes its key from what it leads to, also when the user picks another target.
+export function addReference(profile, record) {
+  const targets = linkTargets(profile, record);
+  const target = targets.find((t) => !record.references.some((r) => r.to === t.key)) || targets[0];
+  const reference = { required: false };
+  fresh.add(reference);
+  record.references.push(reference);
+  setTarget(profile, record, reference, target.key);
+}
+
+export function linkTargets(profile, record) {
+  return entities(profile)
+    .filter((e) => ["patient", "device", "session", "record", "organization-user", "caregiver"].includes(e.kind) && e.item !== record)
+    .map((e) => ({ key: e.item.key, label: e.item.label }));
+}
+
+export function setTarget(profile, record, reference, to) {
+  const { label } = linkTargets(profile, record).find((target) => target.key === to);
+  if (fresh.has(reference)) {
+    const others = [...record.references.filter((r) => r !== reference), ...(record.attributes || [])];
+    reference.key = slug(`${label} link`, others.map((other) => other.key));
+  }
+  reference.to = to;
+  reference.label = label.slice(0, 36).trim();
+  delete reference.reverseLabel;
 }
 
 export function removeField(profile, entity, field) {
@@ -226,12 +266,16 @@ export function moveToDevice(profile, entity, key) {
   (device[section] = device[section] || []).push(entity.item);
 }
 
-// Takes the patient out of the records: also the records that need one, and links to those.
+// Takes the patient out of the records: also the records that need nothing else, and links to
+// those. A test result that also needs its analyzer stays, and only its link to the patient goes.
 function withoutPatient(records) {
   let kept = structuredClone(records || []);
   let gone = ["patient"];
   while (gone.length) {
-    const needless = kept.filter((record) => (record.references || []).some((r) => r.required && gone.includes(r.to)));
+    const needless = kept.filter((record) => {
+      const needed = (record.references || []).filter((r) => r.required);
+      return needed.length > 0 && needed.every((r) => gone.includes(r.to));
+    });
     kept = kept.filter((record) => !needless.includes(record));
     for (const record of kept) {
       if (record.references) record.references = record.references.filter((r) => !gone.includes(r.to));

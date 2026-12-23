@@ -26,7 +26,8 @@ ROLES = {
     "command": {"regular", "status", "configuration"},
 }
 ACTIVE = "ACTIVE_AND_SYNC_ON"
-MAX_NAME, MAX_ATTRIBUTE_LABEL, MAX_TEMPLATE_LABEL = 36, 36, 64
+MAX_NAME = m.MAX_NAME
+MAX_ATTRIBUTE_LABEL, MAX_TEMPLATE_LABEL = 36, 64
 
 
 @dataclass
@@ -123,6 +124,8 @@ def names_valid(ctx):
 def keys_unique(ctx):
     for key in _duplicates(entity["key"] for entity in ctx.model["entities"]):
         yield "error", key, "two entities use this key. Give each entity its own key"
+    for name in _duplicates(template["name"] for template in ctx.templates if template["name"]):
+        yield "error", name, "two templates get this name. Give each entity its own name"
     for entity in ctx.model["entities"]:
         for key in _duplicates(member["key"] for member in m.members(entity)):
             yield "error", f"{entity['key']}.{key}", "this key is used twice in the entity"
@@ -366,12 +369,11 @@ def file_limits(ctx):
                 yield "error", where, "state the largest file size in MB"
             if not attribute.get("extensions"):
                 yield "error", where, "state the allowed file extensions"
-            unknown = set(attribute.get("extensions", [])) - set(m.MIME_TYPES)
             version = ctx.capabilities.get("biotVersion")
-            if unknown and m.version_tuple(version) < (2, 4, 4):
-                yield "error" if version else "warning", where, (
-                    f"BioT before 2.4.4 limits files by MIME type, and there is none for "
-                    f"{', '.join(sorted(unknown))}. Use zip or txt, or a newer BioT version"
+            if version and not m.limits_file_types(ctx.capabilities):
+                yield "warning", where, (
+                    f"BioT {version} accepts every file type here. Your device or app has to "
+                    f"check the type. BioT checks it from 2.4.4 on"
                 )
 
 
@@ -545,7 +547,8 @@ def live_patient_template(ctx):
     for name, attribute in existing.items():
         if (attribute.get("validation") or {}).get("mandatory") and name not in ours:
             yield "warning", f"patient.{name}", (
-                "this existing attribute is mandatory, so every new patient needs a value for it"
+                f"the existing attribute {name} is mandatory, so every new patient needs a "
+                f"value for it"
             )
     for entity, attribute, where in ctx.attributes():
         if entity["kind"] == "patient" and attribute.get("reuse"):

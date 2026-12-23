@@ -321,6 +321,8 @@ def status(args, store):
 def wizard_command(args, store):
     from biot_onboard import wizard  # it uses the commands of this file
 
+    # The address has to be seen at once, also when the output goes to a file or to an assistant.
+    sys.stdout.reconfigure(line_buffering=True)
     return wizard.serve(args.project, args.env_file, args.port, not args.no_browser, args.read_only)
 
 

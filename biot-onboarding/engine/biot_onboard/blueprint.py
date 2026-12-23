@@ -31,8 +31,24 @@ def load(name):
 
 
 def load_simulator(name):
+    """The simulator profile. Each number knows the unit that its field has in the blueprint."""
     path = data_dir("blueprints") / name / "simulator.json"
-    return check("simulator-profile", json.loads(path.read_text(encoding="utf-8")))
+    simulator = json.loads(path.read_text(encoding="utf-8"))
+    entities = load(name)["entities"]
+    owners = {"status": simulator["device"], "summary": simulator["session"]}
+    changes = [s for scenario in simulator.get("scenarios", []) for s in scenario["override"]]
+    for group in ("status", "measurements", "summary"):
+        units = {
+            attribute["key"]: attribute.get("unit", "")
+            for entity in entities
+            if (entity["key"] == owners[group] if group in owners else entity["kind"] == "patient")
+            for attribute in entity.get("attributes", [])
+        }
+        own = {signal["key"] for signal in simulator.get(group, [])}
+        for signal in simulator.get(group, []) + [s for s in changes if s["key"] in own]:
+            if signal.keys() & {"mean", "start"}:
+                signal["unit"] = units[signal["key"]]
+    return check("simulator-profile", simulator)
 
 
 def _merge(known, given):
@@ -129,20 +145,27 @@ def fit(blueprint, profile):
 def _without_patients(entities, named):
     """Without the records that need a patient, and those that need such a record.
 
-    A record that the customer named stays. Lint warns about its personal data.
+    A record that also needs something else stays, and only its link to the patient goes: a test
+    result still belongs to its analyzer. A record that the customer named stays too. Lint warns
+    about its personal data.
     """
     gone = {"patient"}
     while True:
         needless = {
             entity["key"]
             for entity in entities
-            if entity["key"] not in named
-            and any(r.get("required") and r["to"] in gone for r in entity.get("references", []))
+            if entity["key"] not in named and _needs_only(entity, gone)
         }
         if not needless:
             return entities
         gone |= needless
         entities = [entity for entity in entities if entity["key"] not in needless]
+
+
+def _needs_only(entity, gone):
+    """Whether everything that the entity needs is gone. False if it needs nothing."""
+    needed = {r["to"] for r in entity.get("references", []) if r.get("required")}
+    return bool(needed) and needed <= gone
 
 
 def _follow_new_labels(before, kept):

@@ -311,7 +311,13 @@ class Wizard:
 
     def blueprints(self):
         chosen = [blueprint.load(name) for name in blueprint.available()]
-        return [{k: b[k] for k in ("name", "title", "summary", "fits")} for b in chosen]
+        return [
+            {
+                **{k: b[k] for k in ("name", "title", "summary", "fits")},
+                "patients": any(entity["kind"] == "patient" for entity in b["entities"]),
+            }
+            for b in chosen
+        ]
 
     def look(self, profile):
         """The model that a profile gives, and what the rules say about it. Saves nothing."""
@@ -324,7 +330,11 @@ class Wizard:
             "profile": full,
             "entities": model["entities"],
             "names": {".".join(place): name for place, name in platform_names(model).items()},
-            "findings": lint.lint(model, profile=profile),
+            "findings": lint.lint(
+                model,
+                profile=profile,
+                capabilities=self.store.state().get("capabilities") or {},
+            ),
             "guided": profiles.complexity_flags(profile),
         }
 

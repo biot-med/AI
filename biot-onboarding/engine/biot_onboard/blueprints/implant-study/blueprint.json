@@ -1,0 +1,682 @@
+{
+  "schemaVersion": 1,
+  "name": "implant-study",
+  "title": "Implant with an external programmer",
+  "summary": "An implant is read and set with an external programmer during visits of a clinical study. Study data uses a subject code, apart from the data that identifies the patient.",
+  "fits": [
+    "An implant or another long-term device that a clinician reads and sets",
+    "A clinical study with several study sites",
+    "Study staff who must work without knowing who the patient is"
+  ],
+  "entities": [
+    {
+      "key": "study_monitor",
+      "kind": "organization-user",
+      "label": "Study Monitor",
+      "description": "Follows the study with subject codes only.",
+      "attributes": [
+        {
+          "key": "study_role",
+          "label": "Study Role",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "monitor",
+              "label": "Monitor"
+            },
+            {
+              "key": "data_manager",
+              "label": "Data Manager"
+            },
+            {
+              "key": "statistician",
+              "label": "Statistician"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "study",
+      "kind": "record",
+      "scope": "global",
+      "label": "Clinical Study",
+      "description": "One study with its protocol. The same for every site.",
+      "attributes": [
+        {
+          "key": "protocol_number",
+          "label": "Protocol Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false,
+          "unique": true
+        },
+        {
+          "key": "phase",
+          "label": "Phase",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "feasibility",
+              "label": "Feasibility"
+            },
+            {
+              "key": "pivotal",
+              "label": "Pivotal"
+            },
+            {
+              "key": "follow_up",
+              "label": "Follow-up"
+            }
+          ]
+        },
+        {
+          "key": "planned_subjects",
+          "label": "Planned Subjects",
+          "type": "integer",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "study_state",
+          "label": "Study State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "planned",
+              "label": "Planned"
+            },
+            {
+              "key": "enrolling",
+              "label": "Enrolling"
+            },
+            {
+              "key": "closed",
+              "label": "Closed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "implant",
+      "kind": "device",
+      "label": "Implant",
+      "description": "The implant of one patient. The programmer carries its data.",
+      "attributes": [
+        {
+          "key": "model_number",
+          "label": "Model Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "battery_voltage",
+          "label": "Battery Voltage",
+          "type": "decimal",
+          "role": "status",
+          "phi": false,
+          "unit": "V",
+          "range": [
+            0,
+            5
+          ]
+        },
+        {
+          "key": "battery_state",
+          "label": "Battery State",
+          "type": "single_select",
+          "role": "status",
+          "phi": false,
+          "options": [
+            {
+              "key": "good",
+              "label": "Good"
+            },
+            {
+              "key": "replace_soon",
+              "label": "Replace Soon"
+            },
+            {
+              "key": "empty",
+              "label": "Empty"
+            }
+          ]
+        },
+        {
+          "key": "therapy_on",
+          "label": "Therapy On",
+          "type": "boolean",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "implant_firmware",
+          "label": "Implant Firmware",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "amplitude",
+          "label": "Amplitude",
+          "type": "decimal",
+          "role": "configuration",
+          "phi": false,
+          "unit": "mA",
+          "range": [
+            0,
+            10
+          ]
+        },
+        {
+          "key": "frequency",
+          "label": "Frequency",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "Hz",
+          "range": [
+            1,
+            200
+          ]
+        },
+        {
+          "key": "pulse_width",
+          "label": "Pulse Width",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "us",
+          "range": [
+            10,
+            500
+          ]
+        }
+      ]
+    },
+    {
+      "key": "programmer",
+      "kind": "device",
+      "label": "Programmer",
+      "description": "The external unit a clinician uses to read and set implants.",
+      "attributes": [
+        {
+          "key": "programmer_software",
+          "label": "Programmer Software",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "charge_level",
+          "label": "Charge Level",
+          "type": "integer",
+          "role": "status",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        }
+      ]
+    },
+    {
+      "key": "follow_up",
+      "kind": "session",
+      "of": "implant",
+      "label": "Follow-up Visit",
+      "description": "One visit in which the implant is read and set.",
+      "attributes": [
+        {
+          "key": "visit_type",
+          "label": "Visit Type",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "baseline",
+              "label": "Baseline"
+            },
+            {
+              "key": "scheduled",
+              "label": "Scheduled"
+            },
+            {
+              "key": "unscheduled",
+              "label": "Unscheduled"
+            }
+          ]
+        },
+        {
+          "key": "programmer_number",
+          "label": "Programmer Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "average_impedance",
+          "label": "Average Lead Impedance",
+          "type": "integer",
+          "role": "summary",
+          "phi": false,
+          "unit": "ohm"
+        },
+        {
+          "key": "highest_current",
+          "label": "Highest Current",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "mA"
+        },
+        {
+          "key": "settings_changed",
+          "label": "Settings Changed",
+          "type": "boolean",
+          "role": "summary",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "implant_alert",
+      "kind": "device-alert",
+      "of": "implant",
+      "label": "Implant Alert",
+      "description": "The implant or its lead needs attention.",
+      "attributes": [
+        {
+          "key": "cause",
+          "label": "Cause",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "battery_low",
+              "label": "Battery Low"
+            },
+            {
+              "key": "impedance_high",
+              "label": "Impedance High"
+            },
+            {
+              "key": "therapy_off",
+              "label": "Therapy Off"
+            }
+          ]
+        },
+        {
+          "key": "reading",
+          "label": "Reading",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "subject",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Study Subject",
+      "description": "Links a patient to the study under a code. Only the site's care team opens the link.",
+      "attributes": [
+        {
+          "key": "subject_code",
+          "label": "Subject Code",
+          "type": "label",
+          "role": "regular",
+          "phi": false,
+          "unique": true
+        },
+        {
+          "key": "study_arm",
+          "label": "Study Arm",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "treatment",
+              "label": "Treatment"
+            },
+            {
+              "key": "control",
+              "label": "Control"
+            }
+          ]
+        },
+        {
+          "key": "subject_state",
+          "label": "Subject State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "screening",
+              "label": "Screening"
+            },
+            {
+              "key": "enrolled",
+              "label": "Enrolled"
+            },
+            {
+              "key": "completed",
+              "label": "Completed"
+            },
+            {
+              "key": "withdrawn",
+              "label": "Withdrawn"
+            }
+          ]
+        },
+        {
+          "key": "consent_date",
+          "label": "Consent Date",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "enrolled_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Study Subjects"
+        },
+        {
+          "key": "enrolled_in",
+          "label": "Clinical Study",
+          "to": "study",
+          "required": true,
+          "reverseLabel": "Study Subjects"
+        }
+      ]
+    },
+    {
+      "key": "implantation",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Implantation",
+      "description": "Which implant a study subject received.",
+      "attributes": [
+        {
+          "key": "implanted_on",
+          "label": "Implanted On",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "implant_side",
+          "label": "Side",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "left",
+              "label": "Left"
+            },
+            {
+              "key": "right",
+              "label": "Right"
+            }
+          ]
+        }
+      ],
+      "references": [
+        {
+          "key": "implanted_device",
+          "label": "Implant",
+          "to": "implant",
+          "required": true,
+          "reverseLabel": "Implantations"
+        },
+        {
+          "key": "implanted_subject",
+          "label": "Study Subject",
+          "to": "subject",
+          "required": true,
+          "reverseLabel": "Implantations"
+        }
+      ]
+    },
+    {
+      "key": "adverse_event",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Adverse Event",
+      "description": "An event during the study. It names the subject code, not the patient.",
+      "attributes": [
+        {
+          "key": "severity",
+          "label": "Severity",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "mild",
+              "label": "Mild"
+            },
+            {
+              "key": "moderate",
+              "label": "Moderate"
+            },
+            {
+              "key": "severe",
+              "label": "Severe"
+            }
+          ]
+        },
+        {
+          "key": "device_related",
+          "label": "Related to the Device",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "no",
+              "label": "No"
+            },
+            {
+              "key": "possible",
+              "label": "Possible"
+            },
+            {
+              "key": "yes",
+              "label": "Yes"
+            }
+          ]
+        },
+        {
+          "key": "onset_date",
+          "label": "Onset Date",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "event_details",
+          "label": "Details",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "affected_subject",
+          "label": "Study Subject",
+          "to": "subject",
+          "required": true,
+          "reverseLabel": "Adverse Events"
+        }
+      ]
+    },
+    {
+      "key": "patient",
+      "kind": "patient",
+      "label": "Patient",
+      "attributes": [
+        {
+          "key": "age_at_consent",
+          "label": "Age at Consent",
+          "type": "integer",
+          "role": "regular",
+          "phi": true,
+          "analysis": true
+        },
+        {
+          "key": "age_band",
+          "label": "Age Band",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "under_40",
+              "label": "Under 40"
+            },
+            {
+              "key": "age_40_to_64",
+              "label": "Age 40 to 64"
+            },
+            {
+              "key": "age_65_and_over",
+              "label": "Age 65 and Over"
+            }
+          ],
+          "derivedFrom": "age_at_consent"
+        },
+        {
+          "key": "lead_impedance",
+          "label": "Lead Impedance",
+          "type": "integer",
+          "role": "measurement",
+          "phi": false,
+          "unit": "ohm",
+          "range": [
+            100,
+            4000
+          ]
+        },
+        {
+          "key": "stimulation_current",
+          "label": "Stimulation Current",
+          "type": "decimal",
+          "role": "measurement",
+          "phi": false,
+          "unit": "mA",
+          "range": [
+            0,
+            10
+          ]
+        }
+      ]
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "implant",
+      "attributes": [
+        "_id",
+        "battery_voltage",
+        "battery_state",
+        "therapy_on",
+        "implant_firmware"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "expand",
+      "entity": "implant",
+      "attributes": [
+        "_id",
+        "_patient",
+        "model_number",
+        "battery_voltage",
+        "battery_state",
+        "therapy_on",
+        "implant_firmware",
+        "amplitude",
+        "frequency",
+        "pulse_width"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "subject",
+      "attributes": [
+        "subject_code",
+        "enrolled_in",
+        "study_arm",
+        "subject_state"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "follow_up",
+      "attributes": [
+        "_device",
+        "_startTime",
+        "_state",
+        "visit_type",
+        "average_impedance",
+        "settings_changed"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "adverse_event",
+      "attributes": [
+        "affected_subject",
+        "severity",
+        "device_related"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "implant",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "battery_voltage",
+        "battery_state",
+        "implant_firmware"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "How many subjects does each site have, by subject state?",
+    "Which implants have a battery that must be replaced soon?",
+    "How many adverse events are possibly or surely related to the device, by severity?"
+  ],
+  "samplePluginNeeds": [
+    "patient.age_at_consent",
+    "patient.age_band"
+  ]
+}

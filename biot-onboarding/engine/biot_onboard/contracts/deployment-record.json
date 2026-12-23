@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Deployment record",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "apiUrl": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capabilities": {
+      "$ref": "plan.json#/$defs/capabilities"
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "template",
+              "patient-attributes",
+              "portal-view",
+              "organization",
+              "patient",
+              "device",
+              "usage-session",
+              "generic-entity"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entityType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "analyticsTable": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "requestHash": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "verified",
+              "mismatch"
+            ]
+          },
+          "readBack": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "writtenAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "httpStatus": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "id",
+          "requestHash",
+          "state",
+          "readBack",
+          "writtenAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "plan.json#/$defs/finding"
+      }
+    },
+    "permanentConfirmedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "apiUrl",
+    "objects",
+    "warnings"
+  ],
+  "additionalProperties": false
+}

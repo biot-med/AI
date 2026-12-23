@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Blueprint",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fits": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "neutral-model.json#/$defs/entity"
+      },
+      "minItems": 1
+    },
+    "portalViews": {
+      "type": "array",
+      "items": {
+        "$ref": "neutral-model.json#/$defs/portalView"
+      }
+    },
+    "starterQuestions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "samplePluginNeeds": {
+      "type": "array",
+      "description": "Parts that plugin.md works with: entity, entity.attribute or entity.attribute.option",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,2}$"
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "name",
+    "title",
+    "summary",
+    "fits",
+    "entities",
+    "portalViews",
+    "starterQuestions",
+    "samplePluginNeeds"
+  ],
+  "additionalProperties": false
+}

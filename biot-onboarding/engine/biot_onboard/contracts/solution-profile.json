@@ -1,0 +1,469 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Solution profile",
+  "description": "The customer's answers. A list that is given replaces the blueprint's list. An entry whose key the blueprint knows inherits what it leaves out. A list that is missing keeps the blueprint's.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "blueprint": {
+      "type": "string",
+      "minLength": 1
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "Every entry is written out, so it inherits nothing from the blueprint. The wizard saves profiles like this."
+    },
+    "product": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "careSetting": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stage": {
+          "enum": [
+            "development",
+            "study",
+            "commercial"
+          ]
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "name",
+        "purpose"
+      ],
+      "additionalProperties": false
+    },
+    "naming": {
+      "$ref": "neutral-model.json#/$defs/naming"
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "shared": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "shared"
+      ],
+      "additionalProperties": false
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/attribute"
+            }
+          },
+          "connection": {
+            "enum": [
+              "mqtt",
+              "gateway-app",
+              "file-upload",
+              "undecided"
+            ]
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "neutral-model.json#/$defs/key"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "attributes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "neutral-model.json#/$defs/attribute"
+                  }
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "One sentence for the solution document."
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "$ref": "neutral-model.json#/$defs/key"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "attributes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "neutral-model.json#/$defs/attribute"
+                  }
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "One sentence for the solution document."
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One sentence for the solution document."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "patientAlerts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/attribute"
+            }
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One sentence for the solution document."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Alerts about a patient, not about a device."
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/attribute"
+            }
+          },
+          "of": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One sentence for the solution document."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "measurements": {
+      "type": "array",
+      "items": {
+        "$ref": "neutral-model.json#/$defs/attribute"
+      }
+    },
+    "people": {
+      "type": "object",
+      "properties": {
+        "patients": {
+          "type": "boolean"
+        },
+        "patientFields": {
+          "type": "array",
+          "items": {
+            "$ref": "neutral-model.json#/$defs/attribute"
+          }
+        },
+        "organizationUsers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "$ref": "neutral-model.json#/$defs/key"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "attributes": {
+                "type": "array",
+                "items": {
+                  "$ref": "neutral-model.json#/$defs/attribute"
+                }
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One sentence for the solution document."
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "caregivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "$ref": "neutral-model.json#/$defs/key"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "attributes": {
+                "type": "array",
+                "items": {
+                  "$ref": "neutral-model.json#/$defs/attribute"
+                }
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One sentence for the solution document."
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "restrictedPersonas": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Personas that must be refused some data. BioT allows by default, so each needs a review."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "organizations": {
+      "type": "object",
+      "properties": {
+        "levels": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedAtLaunch": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/attribute"
+            }
+          },
+          "scope": {
+            "enum": [
+              "organization",
+              "global"
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/reference"
+            }
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One sentence for the solution document."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "addOns": {
+      "type": "object",
+      "properties": {
+        "analyticsDb": {
+          "type": "boolean"
+        },
+        "aiStudio": {
+          "type": "boolean"
+        },
+        "fota": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "integrations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "plans": {
+      "type": "object",
+      "properties": {
+        "edition": {
+          "enum": [
+            "start",
+            "dev",
+            "study",
+            "essentials"
+          ]
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "highAvailability": {
+          "type": "boolean"
+        },
+        "dataMigration": {
+          "type": "boolean"
+        },
+        "weeksToSubmission": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeline": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What was assumed without an answer. Goes into the solution document."
+    },
+    "openQuestions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What the customer could not answer yet. Goes into the review request."
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "blueprint",
+    "product",
+    "naming"
+  ],
+  "additionalProperties": false
+}

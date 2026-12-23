@@ -1,0 +1,409 @@
+{
+  "schemaVersion": 1,
+  "name": "wearable-monitor",
+  "title": "Wearable monitor with a phone gateway",
+  "summary": "A patient wears a sensor. A phone app receives its data and sends it to BioT. Clinicians review monitoring sessions and act on alerts.",
+  "fits": [
+    "A patch, a band or a ring that measures continuously",
+    "Data that reaches the cloud through a phone app",
+    "Clinicians who review each monitoring period"
+  ],
+  "entities": [
+    {
+      "key": "sensor",
+      "kind": "device",
+      "label": "Wearable Sensor",
+      "description": "The sensor a patient wears, with the phone app that carries its data.",
+      "attributes": [
+        {
+          "key": "lot_number",
+          "label": "Lot Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "battery_level",
+          "label": "Battery Level",
+          "type": "integer",
+          "role": "status",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        },
+        {
+          "key": "signal_quality",
+          "label": "Signal Quality",
+          "type": "integer",
+          "role": "status",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        },
+        {
+          "key": "wear_state",
+          "label": "Wear State",
+          "type": "single_select",
+          "role": "status",
+          "phi": false,
+          "options": [
+            {
+              "key": "worn",
+              "label": "Worn"
+            },
+            {
+              "key": "not_worn",
+              "label": "Not Worn"
+            },
+            {
+              "key": "unknown",
+              "label": "Unknown"
+            }
+          ]
+        },
+        {
+          "key": "firmware_version",
+          "label": "Firmware Version",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "app_version",
+          "label": "Phone App Version",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "sampling_seconds",
+          "label": "Sampling Interval",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "s",
+          "range": [
+            1,
+            3600
+          ]
+        },
+        {
+          "key": "heart_rate_high",
+          "label": "High Heart Rate Limit",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "bpm",
+          "range": [
+            60,
+            220
+          ]
+        },
+        {
+          "key": "spo2_low",
+          "label": "Low SpO2 Limit",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            70,
+            100
+          ]
+        }
+      ]
+    },
+    {
+      "key": "monitoring",
+      "kind": "session",
+      "of": "sensor",
+      "label": "Monitoring Session",
+      "description": "One period in which a patient wears the sensor.",
+      "attributes": [
+        {
+          "key": "wear_site",
+          "label": "Wear Site",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "wrist",
+              "label": "Wrist"
+            },
+            {
+              "key": "chest",
+              "label": "Chest"
+            },
+            {
+              "key": "arm",
+              "label": "Arm"
+            },
+            {
+              "key": "finger",
+              "label": "Finger"
+            }
+          ]
+        },
+        {
+          "key": "average_heart_rate",
+          "label": "Average Heart Rate",
+          "type": "integer",
+          "role": "summary",
+          "phi": false,
+          "unit": "bpm"
+        },
+        {
+          "key": "lowest_spo2",
+          "label": "Lowest SpO2",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "%"
+        },
+        {
+          "key": "valid_data",
+          "label": "Valid Data",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        }
+      ]
+    },
+    {
+      "key": "vital_alert",
+      "kind": "device-alert",
+      "of": "sensor",
+      "label": "Vital Sign Alert",
+      "description": "A measured value crossed a limit, or the sensor needs attention.",
+      "attributes": [
+        {
+          "key": "reason",
+          "label": "Reason",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "high_heart_rate",
+              "label": "High Heart Rate"
+            },
+            {
+              "key": "low_spo2",
+              "label": "Low SpO2"
+            },
+            {
+              "key": "low_battery",
+              "label": "Low Battery"
+            },
+            {
+              "key": "sensor_off",
+              "label": "Sensor Not Worn"
+            }
+          ]
+        },
+        {
+          "key": "measured_value",
+          "label": "Measured Value",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "review",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Clinician Review",
+      "description": "What a clinician concluded from one monitoring session.",
+      "attributes": [
+        {
+          "key": "outcome",
+          "label": "Outcome",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "no_action",
+              "label": "No Action"
+            },
+            {
+              "key": "follow_up",
+              "label": "Follow Up"
+            },
+            {
+              "key": "contact_patient",
+              "label": "Contact Patient"
+            }
+          ]
+        },
+        {
+          "key": "comment",
+          "label": "Comment",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "reviewed_at",
+          "label": "Reviewed At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "reviewed_session",
+          "label": "Monitoring Session",
+          "to": "monitoring",
+          "required": true,
+          "reverseLabel": "Clinician Reviews"
+        },
+        {
+          "key": "reviewed_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Clinician Reviews"
+        }
+      ]
+    },
+    {
+      "key": "patient",
+      "kind": "patient",
+      "label": "Patient",
+      "attributes": [
+        {
+          "key": "heart_rate",
+          "label": "Heart Rate",
+          "type": "integer",
+          "role": "measurement",
+          "phi": false,
+          "unit": "bpm",
+          "range": [
+            20,
+            250
+          ]
+        },
+        {
+          "key": "spo2",
+          "label": "SpO2",
+          "type": "decimal",
+          "role": "measurement",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            50,
+            100
+          ]
+        },
+        {
+          "key": "skin_temperature",
+          "label": "Skin Temperature",
+          "type": "decimal",
+          "role": "measurement",
+          "phi": false,
+          "unit": "C",
+          "range": [
+            20,
+            45
+          ]
+        }
+      ]
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "sensor",
+      "attributes": [
+        "_id",
+        "_patient",
+        "battery_level",
+        "wear_state",
+        "firmware_version"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "expand",
+      "entity": "sensor",
+      "attributes": [
+        "_id",
+        "_patient",
+        "lot_number",
+        "battery_level",
+        "signal_quality",
+        "wear_state",
+        "firmware_version",
+        "app_version",
+        "sampling_seconds",
+        "heart_rate_high",
+        "spo2_low"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "monitoring",
+      "attributes": [
+        "_patient",
+        "_state",
+        "_startTime",
+        "average_heart_rate",
+        "lowest_spo2",
+        "valid_data"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "review",
+      "attributes": [
+        "reviewed_patient",
+        "reviewed_session",
+        "outcome",
+        "reviewed_at"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "sensor",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "battery_level",
+        "signal_quality",
+        "firmware_version",
+        "app_version"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "How many sensors have a battery level below 20%, per organization?",
+    "How did the average valid data per monitoring session change over the last 30 days?",
+    "Which firmware versions are in use, and how many sensors run each one?"
+  ],
+  "samplePluginNeeds": [
+    "sensor.heart_rate_high",
+    "sensor.spo2_low",
+    "vital_alert.reason",
+    "vital_alert.measured_value"
+  ]
+}

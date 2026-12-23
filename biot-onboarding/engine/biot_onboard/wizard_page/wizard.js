@@ -1,0 +1,1199 @@
+// The wizard's page. It asks and shows. Everything that decides or writes is on the other side.
+
+import * as M from "./model.js";
+
+const main = document.getElementById("main");
+const rail = document.getElementById("rail");
+const KEY = "biot-wizard-key";
+const STEP = "biot-wizard-step";
+
+const app = {
+  key: "",
+  state: null,
+  blueprints: [],
+  profile: null, // written out, and edited in place
+  seen: null, // what the engine says about the profile
+  problem: null, // why the last change could not be saved
+  saving: false,
+  edits: 0, // counts the changes, so that a slow answer does not hide a newer one
+  sending: null,
+  step: null,
+  selected: null,
+  undo: null,
+  job: null,
+  live: [], // parts of the page that follow the profile without a full redraw
+  sticky: {}, // answers of this visit that belong to no document
+};
+
+// Page elements. Text is always set as text, never as HTML.
+
+function h(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name.startsWith("on")) element.addEventListener(name.slice(2), value);
+    else if (name === "value") element.value = value;
+    else if (name === "checked") element.checked = true;
+    else element.setAttribute(name, value === true ? "" : value);
+  }
+  element.append(...children.flat(3).filter((child) => child !== null && child !== undefined && child !== false));
+  return element;
+}
+
+const ICONS = {
+  check: "M4 10.5l4 4 8-9",
+  lock: "M6 9V6.5a4 4 0 018 0V9M5 9h10v7.5H5z",
+  cross: "M5 5l10 10M15 5L5 15",
+  plus: "M10 4v12M4 10h12",
+  alert: "M10 3l8 14H2zM10 8v4M10 14.4v.2",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+function live(tag, attributes, draw) {
+  const element = h(tag, attributes);
+  const update = () => element.replaceChildren(...[draw()].flat(3).filter(Boolean));
+  update();
+  app.live.push(update);
+  return element;
+}
+
+const refresh = () => app.live.forEach((update) => update());
+
+let fieldNumber = 0;
+
+function field(label, control, { hint, wide } = {}) {
+  fieldNumber += 1;
+  const id = `field-${fieldNumber}`;
+  control.id = id;
+  if (hint) control.setAttribute("aria-describedby", `${id}-hint`);
+  return h("div", { class: wide ? "field wide" : "field" },
+    h("label", { for: id }, label),
+    control,
+    hint && h("p", { class: "hint", id: `${id}-hint` }, hint));
+}
+
+const input = (value, oninput, more = {}) =>
+  h("input", { type: "text", value: value ?? "", autocomplete: "off", spellcheck: "false", oninput: (e) => oninput?.(e.target.value), ...more });
+
+const area = (value, oninput, more = {}) =>
+  h("textarea", { rows: 3, value: value ?? "", oninput: (e) => oninput(e.target.value), ...more });
+
+const select = (value, options, onchange, more = {}) => {
+  const element = h("select", { onchange: (e) => onchange(e.target.value), ...more },
+    options.map(([key, text]) => h("option", { value: key }, text)));
+  element.value = value ?? "";
+  return element;
+};
+
+function tick(label, checked, onchange, { hint, disabled } = {}) {
+  return h("label", { class: "tick" },
+    h("input", { type: "checkbox", checked, disabled, onchange: (e) => onchange(e.target.checked) }),
+    h("span", {}, label, hint && h("small", {}, hint)));
+}
+
+const button = (label, onclick, { kind = "secondary", disabled, ...more } = {}) =>
+  h("button", { type: "button", class: `button ${kind}`, onclick, disabled, ...more }, label);
+
+function note(kind, title, ...content) {
+  return h("div", { class: `note ${kind}`, role: kind === "error" ? "alert" : undefined },
+    (kind === "error" || kind === "warning") && icon("alert"),
+    kind === "done" && icon("check"),
+    h("div", {}, title && h("p", { class: "note-title" }, title), content));
+}
+
+let toastTimer;
+let toastHasAction = false;
+
+function hideToast() {
+  document.getElementById("toast").hidden = true;
+  toastHasAction = false;
+}
+
+function toast(text, action) {
+  const box = document.getElementById("toast");
+  clearTimeout(toastTimer);
+  box.replaceChildren(text, ...(action ? [button(action[0], () => { hideToast(); action[1](); }, { kind: "quiet" })] : []));
+  box.hidden = false;
+  toastHasAction = Boolean(action);
+  toastTimer = setTimeout(hideToast, 8000);
+}
+
+// The other side
+
+class Stopped extends Error {}
+
+async function call(path, body, more = {}) {
+  const headers = { "X-Wizard-Key": app.key, ...more };
+  if (body) headers["Content-Type"] = "application/json";
+  let response;
+  try {
+    response = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) });
+  } catch {
+    stopped("The wizard has stopped", "Start it again in your terminal. Everything you did is saved.");
+    throw new Stopped();
+  }
+  const answer = await response.json();
+  if (response.status === 401) {
+    stopped("This page has no access", answer.error);
+    throw new Stopped();
+  }
+  if (!response.ok) throw new Error(answer.error);
+  return answer;
+}
+
+function stopped(title, text) {
+  clearInterval(app.heartbeat);
+  rail.replaceChildren();
+  main.replaceChildren(h("div", { class: "stopped" }, h("h1", {}, title), h("p", {}, text)));
+}
+
+// An action on a button: shows an error next to the button, or at the bottom of the window.
+async function attempt(work, place) {
+  place?.replaceChildren();
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof Stopped) return undefined;
+    if (place?.isConnected) place.replaceChildren(note("error", null, h("p", {}, error.message)));
+    else toast(error.message);
+    return undefined;
+  }
+}
+
+async function load() {
+  app.state = await call("/api/state");
+  app.profile = app.state.profile;
+  app.seen = app.profile ? await call("/api/look", app.profile) : null;
+  app.problem = null;
+}
+
+// Saves a change a moment after the last key. What cannot be saved is shown and kept on the page.
+let saveTimer;
+
+function changed() {
+  if (toastHasAction) hideToast(); // an undo would also take this change back
+  app.edits += 1;
+  app.saving = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 350);
+  refresh();
+}
+
+async function save() {
+  clearTimeout(saveTimer);
+  if (!app.saving) return !app.problem;
+  app.sending = app.sending || sendProfile().finally(() => { app.sending = null; });
+  return app.sending;
+}
+
+async function saveProfile(profile) {
+  const seen = await call("/api/profile", profile, { "X-Wizard-Version": app.state.version });
+  app.state.version = seen.version;
+  app.state.preview = null;
+  if (app.state.plan) app.state.plan.current = false;
+  return seen;
+}
+
+async function sendProfile() {
+  let sent;
+  do {
+    sent = app.edits;
+    try {
+      app.seen = await saveProfile(app.profile);
+      app.problem = null;
+    } catch (error) {
+      if (error instanceof Stopped) return false;
+      app.problem = error.message;
+    }
+  } while (sent !== app.edits);
+  clearTimeout(saveTimer);
+  app.saving = false;
+  refresh();
+  drawRail();
+  return !app.problem;
+}
+
+// Actions of the engine run in the background. The page follows them.
+
+const running = () => app.job && app.job.code === null;
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function follow(top = false) {
+  while (running()) {
+    refresh();
+    await pause(400);
+    app.job = await call("/api/job");
+  }
+  await load();
+  draw({ keep: !top });
+  if (top) window.scrollTo(0, 0);
+}
+
+async function run(action, options = {}, { place = null, top = false } = {}) {
+  await attempt(async () => {
+    if (!(await save())) throw new Error("Correct the data model first");
+    app.job = await call("/api/run", { action, options });
+    draw({ keep: !top });
+    if (top) window.scrollTo(0, 0);
+    await follow(top);
+  }, place);
+}
+
+const WORDS = [
+  [/,? then add --confirm-permanent/, ", then confirm them"],
+  [/use --adopt/, "choose “It exists already”"],
+  [/Add --patient-template to add them/, "Tick the box for the Patient template to add them"],
+  [/Use --again for another one/, "You can send another one"],
+  [/Next: run verify/, ""],
+  [/ \[[a-z-]+\]$/, ""],
+];
+const plain = (line) => WORDS.reduce((text, [from, to]) => text.replace(from, to), line);
+
+const TITLES = {
+  connect: "Connecting", plan: "Comparing with your environment", apply: "Applying the plan",
+  verify: "Checking the milestones", organization: "Setting up the organization",
+  preview: "Working out what will be sent", simulate: "Sending first data", handover: "Writing the documents",
+  extend: "Writing the plugin outline and queries", confirm: "Saving", mqtt: "Installing the MQTT library",
+};
+
+const DOING = { create_template: "creating", add_attributes: "adding fields to", configure_view: "setting" };
+
+function doing(line) {
+  const [kind, target] = line.split(" ");
+  return `${DOING[kind] || kind.replaceAll("_", " ")} ${actionTitle({ target })}`;
+}
+
+// The progress, or the failure, of the actions that belong to this part of the page.
+function progress(...actions) {
+  return live("div", { class: "progress" }, () => {
+    const { job } = app;
+    if (!job || !actions.includes(job.name)) return null;
+    const lines = job.lines.map(plain).filter(Boolean);
+    if (job.code === null) {
+      const last = lines.filter((line) => /^\[\d+\/\d+\]/.test(line)).pop();
+      const [, at, of, what] = last?.match(/^\[(\d+)\/(\d+)\] (.*)/) || [];
+      return h("div", { class: "working", role: "status" },
+        h("p", {}, `${TITLES[job.name]}…`, what && h("span", { class: "muted" }, ` ${doing(what)}`)),
+        at ? h("progress", { max: of, value: at - 1 }) : h("progress", {}));
+    }
+    if (job.code === 0) return null;
+    // The first one: what follows it only looks at what is left.
+    let reason = lines.find((line) => line.startsWith("Stopped:"));
+    if (!reason && job.name === "plan") return null; // it finished, and the page shows what it found
+    reason = reason || lines[lines.length - 1] || "It gave no reason.";
+    const other = ["simulate", "preview"].includes(job.name) ? "“Use another login” in part 2" : "“Use another login”";
+    return note("error", `${TITLES[job.name]} did not finish`,
+      h("p", {}, reason.includes("LOGIN_FAILED")
+        ? `BioT did not accept this email and password. Correct them with ${other}. BioT blocks an address for a while after about ten sign-ins.`
+        : reason.replace("Stopped: ", "")),
+      lines.length > 1 && h("details", {}, h("summary", {}, "Everything it said"), h("pre", {}, lines.join("\n"))));
+  });
+}
+
+// Steps
+
+const reached = (id) => Boolean(app.state.milestones.find((m) => m.id === id)?.reachedAt);
+const visited = (id) => Boolean(sessionStorage.getItem(`${STEP}-${id}`));
+const plannedOnce = () => Boolean(app.state.plan);
+const errors = () => (app.seen?.findings || []).filter((f) => f.level === "error");
+
+const STEPS = [
+  { id: "connect", title: "Connect", draw: drawConnect, done: () => reached("M1") },
+  { id: "product", title: "Your product", draw: drawProduct, done: () => Boolean(app.profile) },
+  { id: "model", title: "Data model", draw: drawModel, done: () => app.profile && !errors().length && !app.problem && (visited("launch") || plannedOnce()), needs: () => !app.profile && "Describe your product first" },
+  { id: "launch", title: "Launch", draw: drawLaunch, done: () => app.profile && (visited("apply") || plannedOnce()), needs: () => !app.profile && "Describe your product first" },
+  { id: "apply", title: "Review and apply", draw: drawApply, done: () => reached("M2") && app.state.plan?.current && !app.state.plan.actions.some((a) => a.kind === "conflict"), needs: () => (!app.profile && "Describe your product first") || (!reached("M1") && "Connect first") },
+  { id: "data", title: "First data", draw: drawData, done: () => reached("M7"), needs: () => !reached("M2") && "Apply the data model first" },
+  { id: "golive", title: "Extend and go live", draw: drawGoLive, done: () => reached("M12"), needs: () => !app.profile && "Describe your product first" },
+];
+
+const stepOf = (id) => STEPS.find((step) => step.id === id);
+
+function drawRail() {
+  if (!app.state) return;
+  const count = app.state.milestones.filter((m) => m.reachedAt).length;
+  rail.replaceChildren(
+    h("ol", {}, STEPS.map((step, index) => {
+      const locked = step.needs?.() || false;
+      const done = !locked && step.done();
+      const here = step.id === app.step;
+      return h("li", {},
+        h("button", { type: "button", class: "step", disabled: Boolean(locked), title: locked || undefined, "aria-current": here ? "step" : undefined, onclick: () => go(step.id) },
+          h("span", { class: done ? "mark done" : "mark" }, done ? icon("check") : locked ? icon("lock") : String(index + 1)),
+          h("span", {}, step.title, done && h("span", { class: "hidden" }, ", done"), locked && h("small", {}, locked))));
+    })),
+    h("p", { class: "rail-foot" }, `${count} of ${app.state.milestones.length} milestones reached`));
+  const list = rail.querySelector("ol");
+  const current = rail.querySelector("[aria-current]");
+  if (current) list.scrollLeft = current.offsetLeft - 16;
+  const { login } = app.state;
+  document.getElementById("place").textContent = [login.address && new URL(login.address).host, app.state.readOnly && "read-only"].filter(Boolean).join(", ");
+}
+
+async function go(id) {
+  if (app.saving && !(await save())) {
+    toast("Your last change is not saved. Correct it first");
+    return;
+  }
+  if (app.step === "product" && id !== "product" && app.profile && app.sticky.productChanged) {
+    toast("Your changes on this page are not saved", ["Leave without them", () => { dropProduct(); go(id); }]);
+    return;
+  }
+  app.step = id;
+  sessionStorage.setItem(STEP, id);
+  sessionStorage.setItem(`${STEP}-${id}`, "seen");
+  draw();
+  window.scrollTo(0, 0);
+  main.focus({ preventScroll: true });
+}
+
+const CONTROLS = "button, input, select, textarea, summary";
+
+// A redraw replaces every control. The focus goes to the one that took its place.
+function focusKeeper() {
+  const old = document.activeElement;
+  if (!main.contains(old) || old === main) return () => {};
+  const same = (e) => e.tagName === old.tagName;
+  const name = old.getAttribute("aria-label");
+  const id = old.id.startsWith("field-") ? "" : old.id;
+  const text = old.tagName === "BUTTON" ? old.textContent : "";
+  const at = [...main.querySelectorAll(CONTROLS)].indexOf(old);
+  return () => {
+    const all = [...main.querySelectorAll(CONTROLS)];
+    const next = (id && document.getElementById(id))
+      || (name && all.find((e) => same(e) && e.getAttribute("aria-label") === name))
+      || (text && all.find((e) => same(e) && e.textContent === text))
+      || (all[at] && same(all[at]) && all[at]);
+    (next && !next.disabled ? next : main).focus({ preventScroll: true });
+  };
+}
+
+function draw({ keep = false } = {}) {
+  const top = window.scrollY;
+  const focus = keep ? focusKeeper() : () => {};
+  app.live = [];
+  fieldNumber = 0;
+  drawRail();
+  main.replaceChildren(...stepOf(app.step).draw().flat().filter(Boolean));
+  main.classList.toggle("busy", Boolean(running()));
+  if (running()) main.querySelectorAll("button, input, select, textarea").forEach((e) => { e.disabled = true; });
+  afterDraw.splice(0).forEach((work) => work());
+  if (keep) window.scrollTo(0, top);
+  focus();
+}
+
+const afterDraw = [];
+
+function heading(title, text) {
+  return h("header", { class: "heading" }, h("h1", {}, title), h("p", {}, text));
+}
+
+function foot(next, { label = "Continue", disabled, work, kind = "primary" } = {}) {
+  const index = STEPS.findIndex((step) => step.id === app.step);
+  const place = h("div", { class: "foot-problem" });
+  return h("footer", { class: "foot" }, place, h("div", { class: "foot-row" },
+    index > 0 ? button("Back", () => go(STEPS[index - 1].id)) : h("span"),
+    next && button(label, () => attempt(async () => {
+      if (work && (await work()) === false) return;
+      if (!(await save())) throw new Error(app.problem || "Your last change is not saved");
+      await go(next);
+    }, place), { kind, disabled })));
+}
+
+// Step 1: connect
+
+function loginForm(login, { withAddress, action, after }) {
+  const problem = h("div");
+  const address = input(app.state.login.address, null, { type: "url", placeholder: "https://api.example.com", required: true });
+  const user = input("", null, { type: "text", required: true });
+  const password = input("", null, { type: "password", required: true, autocomplete: "new-password" });
+  const submit = async (event) => {
+    event.preventDefault();
+    await attempt(async () => {
+      const answer = await call("/api/login", { login, address: address.value, user: user.value.trim(), password: password.value });
+      app.state.login = answer.login;
+      if (answer.login.problem) throw new Error(answer.login.problem);
+      app.sticky.otherLogin = app.sticky.otherSiteLogin = false;
+      await after();
+    }, problem);
+  };
+  return h("form", { class: "form narrow", onsubmit: submit },
+    withAddress && field("Address of the API", address, { hint: "From BioT's welcome email. It starts with https://" }),
+    field("User name", user, { hint: "Usually your email address." }),
+    field("Password", password, { hint: `Saved only in ${app.state.login.path} on this computer, readable by you alone. It is never shown again.` }),
+    problem,
+    h("div", { class: "actions" },
+      h("button", { type: "submit", class: "button primary" }, action),
+      (app.sticky.otherLogin || app.sticky.otherSiteLogin) && button("Cancel", () => { app.sticky.otherLogin = app.sticky.otherSiteLogin = false; draw({ keep: true }); })));
+}
+
+function drawConnect() {
+  const { login, capabilities } = app.state;
+  const ready = login.developer && !login.problem;
+  const connect = () => run("connect");
+  const connected = reached("M1") && capabilities && app.state.connectedTo === login.address;
+  const analytics = capabilities?.analyticsDb?.activationState;
+  const problem = h("div");
+  return [
+    heading("Connect to your BioT environment", "Use your development environment. Connecting only reads: it checks your login, the version and the add-ons."),
+    login.problem && note("error", "The saved login cannot be used", h("p", {}, login.problem)),
+    connected && !app.sticky.otherLogin && note("done", `Connected to ${new URL(login.address).host}`,
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "BioT version"), h("dd", {}, capabilities.biotVersion || "Unknown")),
+        h("div", {}, h("dt", {}, "Portal pages"), h("dd", {}, capabilities.portalBuilder ? "Set by the wizard" : "Set by you, with steps from the wizard")),
+        h("div", {}, h("dt", {}, "Analytics DB"), h("dd", {}, analytics?.startsWith("ACTIVE") ? "Active" : "Not available. It is an add-on")))),
+    ready && !app.sticky.otherLogin
+      ? h("section", { class: "panel" },
+        h("p", {}, connected ? "The login comes from " : "There is a saved login for ", !connected && h("strong", {}, new URL(login.address).host), !connected && " in ", h("code", {}, login.path), "."),
+        problem,
+        h("div", { class: "actions" },
+          button(connected ? "Check again" : "Connect", connect, { kind: connected ? "secondary" : "primary" }),
+          button("Use another login", () => { app.sticky.otherLogin = true; draw(); })))
+      : loginForm("developer", { withAddress: true, action: "Save and connect", after: connect }),
+    progress("connect"),
+    foot("product", connected ? {} : { label: "Continue without connecting", kind: "secondary" }),
+  ];
+}
+
+// Step 2: the product
+
+const list = (text) => [...new Set(text.split(",").map((item) => item.trim()).filter(Boolean))];
+const rows = (text) => [...new Set(text.split("\n").map((item) => item.trim()).filter(Boolean))];
+
+function put(object, name, value) {
+  const empty = value === undefined || value === "" || value === null || (Array.isArray(value) && !value.length);
+  if (empty) delete object[name];
+  else object[name] = value;
+}
+
+function dropProduct() {
+  app.sticky.product = null;
+  app.sticky.productChanged = false;
+}
+
+function drawProduct() {
+  const profile = app.profile;
+  const fixed = app.state.objects.some((o) => o.kind === "template");
+  const draft = app.sticky.product || (app.sticky.product = {
+    blueprint: profile?.blueprint || "",
+    name: profile?.product.name || "",
+    purpose: profile?.product.purpose || "",
+    careSetting: profile?.product.careSetting || "",
+    stage: profile?.product.stage || "",
+    markets: (profile?.product.markets || []).join(", "),
+    prefix: profile?.naming.prefix || "",
+    displayPrefix: profile?.naming.displayPrefix || "",
+    shared: profile?.environment?.shared || false,
+    patients: profile ? profile.people.patients : null,
+    ownPrefix: Boolean(profile),
+  });
+  if (fixed) Object.assign(draft, { blueprint: profile.blueprint, ...profile.naming });
+  const touch = () => { app.sticky.productChanged = true; };
+  const set = (name) => (value) => { draft[name] = value; touch(); refresh(); };
+  const prefix = input(draft.prefix, (value) => { touch(); draft.prefix = value; draft.ownPrefix = true; refresh(); }, { maxlength: 8, disabled: fixed, class: "short code" });
+  const display = input(draft.displayPrefix, (value) => { touch(); draft.displayPrefix = value; draft.ownPrefix = true; refresh(); }, { maxlength: 24, disabled: fixed, class: "medium" });
+  const named = (value) => {
+    touch();
+    draft.name = value;
+    if (draft.ownPrefix) return;
+    draft.prefix = prefix.value = M.slug(value).replaceAll("_", "").slice(0, 8);
+    draft.displayPrefix = display.value = value.trim().slice(0, 24);
+    refresh();
+  };
+  const switched = () => profile && draft.blueprint !== profile.blueprint;
+
+  const submit = async () => {
+    const missing = [
+      [!draft.blueprint, "Choose the starting point that is closest to your product"],
+      [!draft.name.trim(), "Give your product a name"],
+      [!draft.purpose.trim(), "Say in a sentence what your product does"],
+      [!/^[a-z][a-z0-9]{0,7}$/.test(draft.prefix), "The prefix needs up to 8 lowercase letters or digits, and starts with a letter"],
+      [!draft.displayPrefix.trim(), "Give the start of the titles"],
+    ].find(([wrong]) => wrong);
+    if (missing) throw new Error(missing[1]);
+    const product = { name: draft.name.trim(), purpose: draft.purpose.trim() };
+    put(product, "careSetting", draft.careSetting.trim());
+    put(product, "stage", draft.stage);
+    put(product, "markets", list(draft.markets));
+    let next = profile && !switched() ? structuredClone(profile) : { schemaVersion: 1, blueprint: draft.blueprint };
+    if (switched()) {
+      for (const name of ["organizations", "addOns", "integrations", "plans", "assumptions", "openQuestions"]) put(next, name, profile[name]);
+      if (profile.people.restrictedPersonas) next.people = { restrictedPersonas: profile.people.restrictedPersonas };
+    }
+    Object.assign(next, { product, naming: { prefix: draft.prefix, displayPrefix: draft.displayPrefix.trim() }, environment: { shared: draft.shared } });
+    if (profile && !switched() && draft.patients !== profile.people.patients) {
+      const start = { schemaVersion: 1, blueprint: next.blueprint, product, naming: next.naming, people: { patients: true } };
+      next = M.setPatients(next, draft.patients, (await call("/api/look", start)).profile);
+    }
+    const seen = await saveProfile(next);
+    Object.assign(app, { seen, profile: seen.profile, problem: null, saving: false });
+    dropProduct();
+    app.selected = null;
+    return true;
+  };
+
+  return [
+    heading("Describe your product", "Pick the closest starting point. It brings a complete data model that you adapt in the next step."),
+    h("fieldset", { class: "choices", disabled: fixed },
+      h("legend", {}, "Which one is closest?"),
+      app.blueprints.map((b) => h("label", { class: "choice" },
+        h("input", { type: "radio", name: "blueprint", value: b.name, checked: b.name === draft.blueprint, onchange: () => { touch(); draft.blueprint = b.name; refresh(); } }),
+        h("span", {}, h("strong", {}, b.title), h("span", { class: "choice-text" }, b.summary), h("span", { class: "choice-fits" }, `Fits: ${b.fits.map((fit, i) => (i ? fit[0].toLowerCase() + fit.slice(1) : fit)).join("; ")}.`))))),
+    live("div", {}, () => switched() && note("warning", "Your data model starts again", h("p", {}, "Another starting point replaces the changes you made to the data model."))),
+    h("section", { class: "form" },
+      h("h2", {}, "About the product"),
+      h("div", { class: "grid" },
+        field("Product name", input(draft.name, named)),
+        field("Stage", select(draft.stage, [["", "Not decided"], ["development", "In development"], ["study", "In a clinical study"], ["commercial", "On the market"]], set("stage"))),
+        field("What does it do, and for whom?", area(draft.purpose, set("purpose"), { rows: 2 }), { wide: true }),
+        field("Where is it used?", input(draft.careSetting, set("careSetting"), { placeholder: "At home, in a clinic" })),
+        field("Markets", input(draft.markets, set("markets"), { placeholder: "US, EU" }), { hint: "Separate them with commas." })),
+      profile && !switched() && tick("BioT stores patients for this product", draft.patients, set("patients"),
+        { hint: "Without patients, measurements, patient alerts and records about a patient leave the model.", disabled: fixed }),
+      live("div", {}, () => profile && !switched() && draft.patients !== profile.people.patients && note("warning", null, h("p", {}, draft.patients
+        ? "The patient's fields, measurements, alerts and records of the starting point come back. Your other records stay."
+        : "This removes the patient's fields, measurements, alerts and every record that needs a patient, also the ones you added or changed.")))),
+    h("section", { class: "form permanent" },
+      h("h2", {}, "Names"),
+      h("p", {}, fixed ? "Your data model is in the environment, so the starting point and these names stay as they are." : "Every name in BioT starts with these. They cannot change after you apply the data model."),
+      h("div", { class: "grid" },
+        field("Prefix", prefix, { hint: "Up to 8 lowercase letters or digits." }),
+        field("Start of the titles", display, { hint: "People read this in the portals." })),
+      live("p", { class: "example" }, () => draft.prefix && [h("code", {}, `${draft.prefix}_…`), " and ", h("q", {}, `${draft.displayPrefix || "…"} …`)]),
+      tick("Other projects use this environment too", draft.shared, set("shared"), { hint: "Then the wizard counts only what this project created." })),
+    foot("model", { label: profile ? "Save and continue" : "Create my data model", work: submit }),
+  ];
+}
+
+// Step 3: the data model
+
+const saveState = () => live("p", { class: "save-state", role: "status" }, () =>
+  app.problem ? [icon("alert"), "Not saved"] : app.saving ? "Saving…" : [icon("check"), "Saved"]);
+
+function remember(text) {
+  const before = structuredClone(app.profile);
+  const selected = app.selected;
+  return () => toast(text, ["Undo", () => {
+    app.profile = before;
+    app.selected = selected;
+    changed();
+    draw({ keep: true });
+  }]);
+}
+
+function drawModel() {
+  const all = M.entities(app.profile);
+  const chosen = all.find((e) => e.item.key === app.selected) || all.find((e) => e.kind === "device") || all[0];
+  app.selected = chosen?.item.key;
+  return [
+    heading("Shape your data model", "Each box is something BioT stores. Choose one to see and change its fields. The lines show what belongs together."),
+    modelMap(all),
+    chosen && entityEditor(chosen),
+    findingsPanel(),
+    foot("launch", { work: async () => {
+      await save();
+      if (app.problem) throw new Error(app.problem);
+      if (errors().length) throw new Error("Correct the errors above first");
+      return true;
+    } }),
+  ];
+}
+
+function choose(key) {
+  app.selected = key;
+  draw({ keep: true });
+  document.querySelector(`[data-node="${key}"]`)?.focus({ preventScroll: true });
+}
+
+function modelMap(all) {
+  const add = (kind) => {
+    const entity = M.addEntity(app.profile, kind);
+    app.selected = entity.item.key;
+    changed();
+    draw({ keep: true });
+    const name = document.getElementById("entity-name");
+    name.focus();
+    name.select();
+  };
+  const canAdd = (kind) => {
+    const { add: word, ofDevice, needsPatients } = M.KINDS[kind];
+    return word && !(ofDevice && !(app.profile.devices || []).length) && !(needsPatients && !app.profile.people.patients);
+  };
+  const lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  lines.setAttribute("class", "map-lines");
+  lines.setAttribute("aria-hidden", "true");
+  const map = h("div", { class: "map" }, lines,
+    M.COLUMNS.map(([name, title]) => h("section", { class: "map-column", "aria-label": title },
+      h("h2", {}, title),
+      all.filter((e) => M.KINDS[e.kind].column === name).map((entity) => {
+        const count = M.fields(app.profile, entity);
+        const personal = count.filter((f) => f.phi).length;
+        const { key } = entity.item;
+        return h("button", { type: "button", class: `node ${entity.kind}`, "data-node": key, "aria-pressed": String(key === app.selected), onclick: () => choose(key) },
+          h("strong", {}, entity.item.label),
+          h("small", {}, entity.kind === "command" ? "Command, " : "", `${count.length} ${count.length === 1 ? "field" : "fields"}`, personal > 0 && `, ${personal} personal`));
+      }),
+      Object.keys(M.KINDS).filter((kind) => M.KINDS[kind].column === name && canAdd(kind)).map((kind) =>
+        h("button", { type: "button", class: "add", onclick: () => add(kind) }, icon("plus"), M.KINDS[kind].add)))));
+  const parts = all.map((e) => ({ key: e.item.key, of: e.of, references: e.item.references || app.seen?.entities.find((s) => s.key === e.item.key)?.references }));
+  const column = Object.fromEntries(all.map((e) => [e.item.key, M.COLUMNS.findIndex(([name]) => name === M.KINDS[e.kind].column)]));
+  // A line to the next column runs between them. A longer one has a lane of its own above the
+  // boxes, so that no line passes behind a box it has nothing to do with.
+  const drawn = M.links(parts).filter(([from, to]) => from !== to);
+  const long = drawn.filter(([from, to]) => Math.abs(column[from] - column[to]) > 1);
+  map.style.setProperty("--lanes", long.length);
+  const connect = () => {
+    if (!map.isConnected) return;
+    lines.style.width = lines.style.height = "0";
+    const frame = map.getBoundingClientRect();
+    lines.setAttribute("viewBox", `0 0 ${map.scrollWidth} ${map.scrollHeight}`);
+    lines.style.width = `${map.scrollWidth}px`;
+    lines.style.height = `${map.scrollHeight}px`;
+    const boxes = [...map.querySelectorAll("[data-node]")].map((e) => [e.dataset.node, e.getBoundingClientRect()]);
+    const place = Object.fromEntries(boxes.map(([key, box]) => [key, {
+      left: box.left - frame.left + map.scrollLeft, right: box.right - frame.left + map.scrollLeft, y: box.top + box.height / 2 - frame.top,
+    }]));
+    const ceiling = Math.min(...boxes.map(([, box]) => box.top)) - frame.top;
+    const trace = (from, to) => {
+      const [a, b] = column[from] <= column[to] ? [place[from], place[to]] : [place[to], place[from]];
+      if (column[from] === column[to]) return `M${a.left} ${a.y}C${a.left - 22} ${a.y} ${b.left - 22} ${b.y} ${b.left} ${b.y}`;
+      const lane = long.findIndex(([f, t]) => f === from && t === to);
+      if (lane < 0) {
+        const middle = (a.right + b.left) / 2;
+        return `M${a.right} ${a.y}C${middle} ${a.y} ${middle} ${b.y} ${b.left} ${b.y}`;
+      }
+      const up = ceiling - 8 - lane * 8;
+      const out = a.right + 10 + (lane % 4) * 4;
+      const back = b.left - 10 - (lane % 4) * 4;
+      return `M${a.right} ${a.y}H${out - 6}Q${out} ${a.y} ${out} ${a.y - 6}V${up + 6}Q${out} ${up} ${out + 6} ${up}H${back - 6}Q${back} ${up} ${back} ${up + 6}V${b.y - 6}Q${back} ${b.y} ${back + 6} ${b.y}H${b.left}`;
+    };
+    const on = ([from, to]) => [from, to].includes(app.selected);
+    lines.replaceChildren(...[...drawn].sort((x, y) => on(x) - on(y)).map((link) => {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", trace(...link));
+      if (on(link)) path.setAttribute("class", "on");
+      return path;
+    }));
+  };
+  afterDraw.push(connect);
+  app.connectMap = connect;
+  return map;
+}
+
+function entityEditor(entity) {
+  const { item, kind } = entity;
+  const shape = M.KINDS[kind];
+  const isPatient = kind === "patient";
+  const node = () => document.querySelector(`[data-node="${item.key}"]`);
+  const rename = (label) => {
+    const element = node();
+    M.renameEntity(app.profile, entity, label);
+    app.selected = item.key;
+    element.dataset.node = item.key;
+    element.querySelector("strong").textContent = label;
+    changed();
+  };
+  const devices = (app.profile.devices || []).map((d) => [d.key, d.label]);
+  return h("section", { class: "editor" },
+    h("header", { class: "editor-head" },
+      h("h2", {}, shape.title),
+      saveState(),
+      !isPatient && button(`Remove ${shape.title.toLowerCase()}`, () => {
+        const tell = remember(`${item.label} is removed`);
+        M.removeEntity(app.profile, entity);
+        app.selected = null;
+        changed();
+        draw({ keep: true });
+        tell();
+      }, { kind: "quiet danger" })),
+    !isPatient && h("div", { class: "grid" },
+      (() => {
+        const name = input(item.label, rename, { maxlength: 40 });
+        const wrapped = field("Name", name);
+        name.id = "entity-name";
+        wrapped.querySelector("label").setAttribute("for", "entity-name");
+        return wrapped;
+      })(),
+      kind === "device" && field("How does it reach the cloud?", select(item.connection || "undecided", [["undecided", "Not decided"], ["mqtt", "Directly, with MQTT"], ["gateway-app", "Through a phone app or gateway"], ["file-upload", "With file upload"]], (value) => { item.connection = value; changed(); })),
+      shape.ofDevice && devices.length > 1 && field("Belongs to", select(entity.of, devices, (value) => { M.moveToDevice(app.profile, entity, value); changed(); draw({ keep: true }); })),
+      kind === "record" && field("Who sees these records?", select(item.scope || "organization", [["organization", "Each organization keeps its own"], ["global", "All organizations share one list"]], (value) => { item.scope = value; changed(); }), { hint: "This cannot change after you apply." }),
+      field("What is it?", input(item.description, (value) => { put(item, "description", value.trim()); changed(); }), { wide: true, hint: "One sentence for the solution document." })),
+    fieldTable(entity),
+    kind === "record" && referenceTable(entity));
+}
+
+function fieldTable(entity) {
+  const shape = M.KINDS[entity.kind];
+  const redraw = () => { changed(); draw({ keep: true }); };
+  const line = (f) => {
+    const range = f.range || [null, null];
+    const setRange = (index) => (value) => {
+      range[index] = value === "" ? null : Number(value);
+      if (range.every((end) => end !== null && !Number.isNaN(end))) f.range = range;
+      else delete f.range;
+      changed();
+    };
+    return [
+      h("tr", {},
+        h("td", {}, input(f.label, (value) => { M.renameField(app.profile, entity, f, value); changed(); }, { maxlength: 36, "aria-label": "Field name" }),
+          live("small", { class: "platform-name" }, () => app.seen?.names[`${entity.item.key}.${f.key}`] || "")),
+        shape.roles.length > 1 && h("td", {}, select(f.role, shape.roles.map((role) => [role, M.ROLES[role]]), (value) => { M.setRole(app.profile, entity, f, value); redraw(); }, { "aria-label": `Purpose of ${f.label}` })),
+        h("td", {}, select(f.type, Object.entries(M.TYPES), (value) => { M.setType(f, value); redraw(); }, { "aria-label": `Type of ${f.label}` })),
+        h("td", { class: "numbers" }, M.isNumber(f) && [
+          input(f.unit, (value) => { put(f, "unit", value.trim()); changed(); }, { "aria-label": `Unit of ${f.label}`, placeholder: "Unit", class: "unit" }),
+          input(range[0], setRange(0), { type: "number", step: "any", "aria-label": `Smallest ${f.label}`, placeholder: "Min" }),
+          input(range[1], setRange(1), { type: "number", step: "any", "aria-label": `Largest ${f.label}`, placeholder: "Max" })],
+        M.isFile(f) && [
+          input(f.maxSizeMb, (value) => { put(f, "maxSizeMb", value === "" ? "" : Number(value)); changed(); }, { type: "number", min: 1, "aria-label": `Largest size of ${f.label} in MB`, placeholder: "MB" }),
+          input((f.extensions || []).join(", "), (value) => { put(f, "extensions", list(value.toLowerCase().replaceAll(".", ""))); changed(); }, { "aria-label": `File types of ${f.label}, separated by commas`, placeholder: "pdf, jpg", class: "file-types" })],
+        M.hasChoices(f) && input((f.options || []).map((o) => o.label).join(", "), (value) => { M.setChoices(f, value); changed(); }, { "aria-label": `Choices of ${f.label}, separated by commas`, placeholder: "Choices, with commas" })),
+        h("td", { class: "center" }, h("input", { type: "checkbox", checked: f.phi, "aria-label": `${f.label} is personal health data`, onchange: (e) => { f.phi = e.target.checked; redraw(); } })),
+        h("td", { class: "center" }, h("button", { type: "button", class: "remove", "aria-label": `Remove ${f.label}`, onclick: () => {
+          const tell = remember(`${f.label} is removed`);
+          M.removeField(app.profile, entity, f);
+          redraw();
+          tell();
+        } }, icon("cross")))),
+    ];
+  };
+  const all = M.fields(app.profile, entity);
+  return [
+    all.length ? h("div", { class: "table" }, h("table", { class: "fields" },
+      h("thead", {}, h("tr", {},
+        h("th", { scope: "col" }, "Field"),
+        shape.roles.length > 1 && h("th", { scope: "col" }, "Purpose"),
+        h("th", { scope: "col" }, "Type"),
+        h("th", { scope: "col" }, "Unit and limits, or choices"),
+        h("th", { scope: "col", class: "center", title: "Protected health information: data that can identify a person" }, "Personal data"),
+        h("th", { scope: "col" }, h("span", { class: "hidden" }, "Remove")))),
+      h("tbody", {}, all.map(line)))) : h("p", { class: "muted" }, "No fields yet. BioT adds an ID, the owner and the dates by itself."),
+    h("button", { type: "button", class: "add", onclick: () => {
+      M.addField(app.profile, entity);
+      redraw();
+      const names = document.querySelectorAll(".fields input[aria-label='Field name']");
+      const last = names[names.length - 1];
+      last.focus();
+      last.select();
+    } }, icon("plus"), "Add a field"),
+  ];
+}
+
+function referenceTable(entity) {
+  const record = entity.item;
+  const targets = M.entities(app.profile)
+    .filter((e) => ["patient", "device", "session", "record", "organization-user", "caregiver"].includes(e.kind) && e.item !== record)
+    .map((e) => [e.item.key, e.item.label]);
+  const references = record.references || (record.references = []);
+  const redraw = () => { changed(); draw({ keep: true }); };
+  return [
+    h("h3", {}, "Belongs to"),
+    references.map((reference) => h("div", { class: "reference" },
+      select(reference.to, targets, (value) => {
+        reference.to = value;
+        reference.label = targets.find(([key]) => key === value)[1].slice(0, 36).trim();
+        delete reference.reverseLabel;
+        redraw();
+      }, { "aria-label": "Belongs to" }),
+      tick("Required", reference.required, (value) => { reference.required = value; changed(); }),
+      h("button", { type: "button", class: "remove", "aria-label": `Remove the link to ${reference.label}`, onclick: () => { references.splice(references.indexOf(reference), 1); redraw(); } }, icon("cross")))),
+    targets.length > 0 && h("button", { type: "button", class: "add", onclick: () => {
+      const [to, label] = targets.find(([key]) => !references.some((r) => r.to === key)) || targets[0];
+      references.push({ key: M.slug(`${label} link`, [...references, ...(record.attributes || [])].map((r) => r.key)), label: label.slice(0, 36).trim(), to, required: false });
+      redraw();
+    } }, icon("plus"), "Add a link"),
+  ];
+}
+
+function findingsPanel() {
+  const all = M.entities(app.profile);
+  return live("section", { class: "findings", "aria-live": "polite" }, () => {
+    if (app.problem) return note("error", "This change is not saved yet", h("p", {}, app.problem));
+    const findings = app.seen?.findings || [];
+    if (!findings.length) return note("done", null, h("p", {}, "The data model follows all of BioT's rules."));
+    return ["error", "warning", "info"].map((level) => {
+      const found = findings.filter((f) => f.level === level);
+      const title = { error: "Correct before you continue", warning: "Worth a second look", info: "Good to know" }[level];
+      return found.length > 0 && note(level, title, h("ul", {}, found.map((f) => {
+        const key = f.where.split(/[./ ]/)[0];
+        const entity = all.find((e) => e.item.key === key);
+        return h("li", {}, entity ? [h("button", { type: "button", class: "link", onclick: () => choose(key) }, entity.item.label), ": "] : `${f.where}: `, f.message);
+      })));
+    });
+  });
+}
+
+// Step 4: the launch
+
+function drawLaunch() {
+  const profile = app.profile;
+  const part = (name) => profile[name] || (profile[name] = {});
+  const set = (section, name, read = (value) => value.trim()) => (value) => { put(part(section), name, read(value)); changed(); };
+  const top = (name, read) => (value) => { put(profile, name, read(value)); changed(); };
+  const number = (least) => (value) => (value === "" ? undefined : Math.max(least, Math.round(Number(value))));
+  const plans = part("plans");
+  const addOns = part("addOns");
+  return [
+    heading("Your launch", "This does not change the data model. It goes into the solution document and prepares the review with BioT. Leave open what you do not know yet."),
+    h("section", { class: "form" },
+      h("h2", {}, "Customers and roles"),
+      h("div", { class: "grid" },
+        field("Organizations at launch", input(part("organizations").expectedAtLaunch, set("organizations", "expectedAtLaunch", number(1)), { type: "number", min: 1, class: "short" }), { hint: "Clinics, hospitals or study sites." }),
+        field("Roles that must not see some data", input((profile.people.restrictedPersonas || []).join(", "), set("people", "restrictedPersonas", list)), { hint: "BioT allows access unless a rule denies it, so each of these needs a review." }))),
+    h("section", { class: "form" },
+      h("h2", {}, "Add-ons and connections"),
+      h("div", { class: "ticks" },
+        tick("Dashboards (Analytics DB)", addOns.analyticsDb, (value) => { addOns.analyticsDb = value; changed(); }),
+        tick("Questions in plain words (AI Studio)", addOns.aiStudio, (value) => { addOns.aiStudio = value; changed(); }),
+        tick("Firmware updates over the air", addOns.fota, (value) => { addOns.fota = value; changed(); })),
+      field("Systems to connect at launch", input((profile.integrations || []).join(", "), top("integrations", list), { placeholder: "Hospital record system" }), { hint: "Separate them with commas." })),
+    h("section", { class: "form" },
+      h("h2", {}, "Time and place"),
+      h("div", { class: "grid" },
+        field("Planned launch", input(plans.timeline, set("plans", "timeline"), { placeholder: "Second quarter" })),
+        field("Weeks until a regulatory submission", input(plans.weeksToSubmission, set("plans", "weeksToSubmission", number(0)), { type: "number", min: 0, class: "short" }), { hint: "Leave it empty when none is planned." }),
+        field("Regions where the data is stored", input((plans.regions || []).join(", "), set("plans", "regions", list)), { hint: "Not the markets. Separate them with commas." })),
+      h("div", { class: "ticks" },
+        tick("We have data to migrate", plans.dataMigration, (value) => { plans.dataMigration = value; changed(); }),
+        tick("We need high availability", plans.highAvailability, (value) => { plans.highAvailability = value; changed(); }))),
+    h("section", { class: "form" },
+      h("h2", {}, "For the review"),
+      h("div", { class: "grid" },
+        field("What did you assume?", area((profile.assumptions || []).join("\n"), top("assumptions", rows)), { hint: "One per line." }),
+        field("What is still open?", area((profile.openQuestions || []).join("\n"), top("openQuestions", rows)), { hint: "One per line. BioT answers them in the review." }))),
+    live("div", {}, () => {
+      if (app.problem) return note("error", "This change is not saved yet", h("p", {}, app.problem));
+      const reasons = app.seen?.guided || [];
+      return reasons.length > 0 && note("info", "The guided onboarding may fit you better", h("p", {}, "You can go on here. Talk to your BioT contact about it, because of:"), h("ul", {}, reasons.map((reason) => h("li", {}, reason))));
+    }),
+    saveState(),
+    reached("M1") ? foot("apply") : foot("connect", { label: "Connect to continue" }),
+  ];
+}
+
+// Step 5: review and apply
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const PORTALS = { organization: "Organization Portal", manufacturer: "Manufacturer Portal" };
+const VIEWS = { list: "list", expand: "detail page", preview: "preview" };
+
+function actionTitle(action) {
+  const [portal, name, view] = action.target.split("/");
+  const { naming } = app.profile;
+  const label = (code) => app.seen.entities.find((e) => `${naming.prefix}_${e.key}` === code)?.label || code;
+  if (view) return `${label(name)} ${VIEWS[view] || view} in the ${PORTALS[portal] || portal}`;
+  return action.target === "patient" ? "Patient template" : action.body?.displayName || label(action.target);
+}
+
+function actionGroup(title, text, actions) {
+  if (!actions.length) return null;
+  return h("section", { class: "group" },
+    h("h2", {}, title, h("span", { class: "count" }, String(actions.length))),
+    text && h("p", { class: "muted" }, text),
+    actions.map((action) => {
+      const columns = action.kind === "configure_view" ? action.body.columns : [];
+      const attributes = action.body?.customAttributes || action.attributes?.filter((a) => a.category) || [];
+      const content = [
+        attributes.length > 0 && h("ul", { class: "names" }, attributes.map((a) => h("li", {}, h("code", {}, a.name), a.phi && h("span", { class: "phi" }, "personal")))),
+        columns.length > 0 && h("ul", { class: "names" }, columns.map((name) => h("li", {}, h("code", {}, name)))),
+        (action.steps || []).length > 0 && h("ol", {}, action.steps.map((step) => h("li", {}, step))),
+        (action.notes || []).map((text_) => h("p", { class: "muted" }, `Left as it is: ${text_}`)),
+      ].flat().filter(Boolean);
+      const summary = [h("strong", {}, actionTitle(action)), h("span", { class: "muted" }, action.reason)];
+      return content.length
+        ? h("details", { open: action.kind === "manual_view" || action.kind === "conflict" }, h("summary", {}, summary), content)
+        : h("div", { class: "plain-action" }, summary);
+    }));
+}
+
+function drawApply() {
+  const { plan } = app.state;
+  const host = new URL(app.state.login.address || app.state.connectedTo).host;
+  const compare = (kind) => button(plan ? "Compare again" : "Compare with my environment", () => run("plan", {}, { top: true }), { kind });
+  const top = [
+    heading("Review and apply", `The wizard compares your data model with ${host} and shows every change before it makes one.`),
+    progress("plan", "apply", "verify"),
+  ];
+  if (!plan || !plan.current) {
+    return [...top,
+      h("section", { class: "panel" },
+        h("p", {}, plan ? "The data model or the environment's address changed since the last comparison. Compare again to see what is left to do." : "This only reads. It takes about a minute."),
+        h("div", { class: "actions" }, compare("primary"))),
+      foot(null)];
+  }
+  const kinds = (...names) => plan.actions.filter((a) => names.includes(a.kind));
+  const conflicts = kinds("conflict");
+  const wrong = plan.findings.filter((f) => f.level === "error");
+  const patient = kinds("add_attributes").filter((a) => a.target === "patient");
+  const joined = kinds("add_attributes").filter((a) => a.target !== "patient");
+  const unsure = plan.findings.filter((f) => f.level === "warning");
+  const applied = plan.writes === 0 && !conflicts.length && !wrong.length;
+  const mine = (action) => app.state.objects.some((o) => (o.kind === "template" && o.name === action.target) || (o.kind === "patient-attributes" && action.target === "patient"));
+  const later = conflicts.filter(mine);
+  const foreign = conflicts.filter((action) => !mine(action));
+  const after = kinds("manual_view");
+  const agreed = app.sticky.agreed?.plan === plan.hash ? app.sticky.agreed : (app.sticky.agreed = { plan: plan.hash, permanent: false, patient: false });
+  const others = plan.writes - patient.length;
+  const count = () => others + (agreed.patient ? patient.length : 0);
+  const ready = () => !app.state.readOnly && !conflicts.length && !wrong.length && (agreed.permanent || !plan.permanent.length) && count() > 0;
+  const mark = (name) => (value) => { agreed[name] = value; refresh(); };
+  return [...top,
+    applied
+      ? note("done", reached("M2") ? "Your data model is in the environment" : "Nothing is left to change", h("p", {}, "Every template, field and view of your model is there."), h("div", { class: "actions" }, compare(), !reached("M2") && button("Check the result", () => run("verify"), { kind: "primary" })))
+      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
+    later.length > 0 && note("error", "This cannot change any more", h("p", {}, "It is in the environment already, and BioT keeps the type, purpose, personal data mark, limits and choices of a field for good. Set it back in “Data model”, or add a new field in its place.")),
+    foreign.length > 0 && note("error", "Something with the same name is in the way", h("p", {}, "This project did not create it, so the wizard does not touch it. ", app.state.objects.some((o) => o.kind === "template") ? "Change the name of your field, or ask the owner of the environment." : "Choose another prefix in “Your product”, or ask the owner of the environment.")),
+    wrong.length > 0 && note("error", "The data model has errors", h("ul", {}, wrong.map((f) => h("li", {}, `${f.where}: ${f.message}`)))),
+    unsure.length > 0 && note("warning", "Worth a second look before you apply", h("ul", {}, unsure.map((f) => h("li", {}, `${f.where}: ${f.message}`)))),
+    actionGroup("What does not fit", null, conflicts),
+    actionGroup("New templates", null, kinds("create_template")),
+    actionGroup("Added to your templates", null, joined),
+    actionGroup("Patient template", "BioT has one Patient template for the whole environment. Your fields are added to it, and what is there stays as it is.", patient),
+    plan.reuseProposals.length > 0 && patient.length > 0 && note("info", "The Patient template has similar fields already",
+      h("ul", {}, plan.reuseProposals.map((p) => h("li", {}, h("code", {}, p.existing), " could take the place of ", h("code", {}, p.attribute), ". Ask your BioT contact before you share a field with another project.")))),
+    actionGroup("Portal pages", null, kinds("configure_view")),
+    actionGroup("For you to do in the BioT Console", "This environment cannot set portal pages for you. Follow these steps, then confirm below.", after),
+    after.length > 0 && !reached("M8") && applied && h("div", { class: "actions" }, button("I have set the portal pages", () => run("confirm", { milestone: "M8", note: "set by hand" }))),
+    kinds("skip").length > 0 && h("details", { class: "group quiet-group" }, h("summary", {}, `${plural(kinds("skip").length, "part")} of your model ${kinds("skip").length === 1 ? "is" : "are"} there already`), h("ul", { class: "names" }, kinds("skip").map((a) => h("li", {}, actionTitle(a), h("span", { class: "muted" }, ` ${a.reason}`))))),
+    !applied && !conflicts.length && !wrong.length && h("section", { class: "consent permanent" },
+      h("h2", {}, "Before you apply"),
+      plan.permanent.length > 0 && [
+        h("p", {}, `${plan.permanent.length === 1 ? "This choice" : `These ${plan.permanent.length} choices`} cannot change later:`),
+        h("ul", { class: "scroll", tabindex: "0", "aria-label": "Permanent choices" }, plan.permanent.map((line) => h("li", {}, line))),
+        tick("I have read them, and they are right", agreed.permanent, mark("permanent"))],
+      patient.length > 0 && tick("Also add my fields to the Patient template", agreed.patient, mark("patient"),
+        { hint: app.profile.environment?.shared ? "Other projects in this environment see these fields too." : "Measurements need them. Without them, first data cannot be stored." }),
+      app.state.readOnly && h("p", {}, "This wizard was started read-only, so it cannot apply."),
+      live("div", { class: "actions" }, () => button(count() ? `Apply ${plural(count(), "change")} to ${host}` : "Nothing is selected", () =>
+        run("apply", { confirmed: true, plan: plan.hash, permanent: agreed.permanent, patientTemplate: agreed.patient }, { top: true }), { kind: "primary", disabled: !ready() }))),
+    foot("data", { disabled: Boolean(stepOf("data").needs()) }),
+  ];
+}
+
+// Step 6: first data
+
+function part(number, title, done, ...content) {
+  return h("section", { class: done ? "part is-done" : "part" },
+    h("h2", {}, h("span", { class: done ? "mark done" : "mark" }, done ? icon("check") : String(number)), title),
+    h("div", { class: "part-body" }, content));
+}
+
+function organizationForm() {
+  const draft = app.sticky.organization || (app.sticky.organization = { name: "", email: "", firstName: "", lastName: "", adopt: false });
+  const problem = h("div");
+  const label = () => (draft.adopt ? "Use this organization" : draft.email.trim() ? `Create it and invite ${draft.email.trim()}` : "Create it and send the invitation");
+  const set = (name) => (value) => { draft[name] = value; refresh(); };
+  const submit = (event) => {
+    event.preventDefault();
+    run("organization", { ...draft, confirmed: true }, { place: problem });
+  };
+  return h("form", { class: "form", onsubmit: submit },
+    h("div", { class: "grid" },
+      field("Name of the organization", input(draft.name, set("name"), { required: true }), { hint: "A test clinic, for example." }),
+      field("Email of its administrator", input(draft.email, set("email"), { type: "email", required: true }), { hint: "It must not have a user in this environment yet." }),
+      field("First name", input(draft.firstName, set("firstName"), { required: true })),
+      field("Last name", input(draft.lastName, set("lastName"), { required: true }))),
+    tick("It exists already, and this is its administrator", draft.adopt, set("adopt"), { hint: "Then nothing is created and no email is sent." }),
+    problem,
+    live("div", { class: "actions" }, () => h("button", { type: "submit", class: "button primary" }, label())));
+}
+
+function drawData() {
+  const { login, objects, preview } = app.state;
+  const organization = objects.find((o) => o.kind === "organization" && o.state === "verified");
+  const sent = reached("M7") || (reached("M6") && !(app.profile.measurements || []).length);
+  const again = sent;
+  const ready = organization && login.organization && !app.sticky.otherSiteLogin;
+  const wait = (text) => h("p", { class: "muted" }, text);
+  const results = app.state.milestones.filter((m) => ["M3", "M4", "M5", "M6", "M7"].includes(m.id));
+  return [
+    heading("Send first data", "A virtual device plays your product: it registers, reports its status, and sends a session with measurements. No hardware is needed."),
+    app.state.readOnly && note("info", null, h("p", {}, "This wizard was started read-only. You can look at this step, but nothing is created or sent.")),
+    part(1, "An organization for the test", organization,
+      organization ? h("p", {}, h("strong", {}, organization.name), " is ready.") : organizationForm(),
+      progress("organization")),
+    part(2, "The administrator's login", ready,
+      ready ? [h("p", {}, "It is saved. The virtual device's patient is created with it."), h("div", { class: "actions" }, button("Use another login", () => { app.sticky.otherSiteLogin = true; draw({ keep: true }); }))]
+        : organization ? [h("p", {}, "Open the invitation email, set a password, and enter both here. A manufacturer login may not create patients."), loginForm("organization", { action: "Save the login", after: async () => { await load(); draw(); } })]
+          : wait("This comes after the organization.")),
+    part(3, "The virtual device", sent,
+      !ready ? wait("This comes after the login.")
+        : !app.state.mqtt ? [
+          h("p", {}, "Status messages use MQTT, which needs one small library, paho-mqtt. It is installed from the Python package index into ", h("code", {}, "~/.biot/python"), " and changes nothing else."),
+          h("div", { class: "actions" }, button("Install it", () => run("mqtt", { confirmed: true }), { kind: "primary" }))]
+          : [
+            sent && !preview && note("done", "First data is in your environment", h("p", {}, "Open the Organization Portal with the administrator's login to see the device, its session and the charts.")),
+            preview
+              ? [h("p", {}, "This will be sent to ", h("strong", {}, new URL(login.address).host), ":"), h("ul", { class: "sends" }, preview.lines.map((line) => h("li", {}, line))),
+                h("p", { class: "muted" }, "Stored measurements cannot be deleted. They belong only to the artificial patient."),
+                h("div", { class: "actions" }, button("Send first data", () => run("simulate", { confirmed: true, preview: preview.id }), { kind: "primary" }))]
+              : h("div", { class: "actions" }, button(sent ? "Prepare another session" : "Show what will be sent", () => run("preview", { again }), { kind: sent ? "secondary" : "primary" }))],
+      progress("preview", "simulate", "mqtt", "verify")),
+    h("section", { class: "results" },
+      h("h2", {}, "What arrived"),
+      h("ul", { class: "milestones" }, results.map((m) => h("li", { class: m.reachedAt ? "on" : "" }, m.reachedAt ? icon("check") : h("span", { class: "dot" }), h("span", {}, m.title, m.detail && h("small", {}, m.detail))))),
+      h("div", { class: "actions" }, button("Check again", () => run("verify")))),
+    foot("golive"),
+  ];
+}
+
+// Step 7: extend and go live
+
+const DOCUMENTS = {
+  "solution-document.md": "Solution document",
+  "data-model.md": "Data model",
+  "erd.mmd": "Diagram of the data model (Mermaid)",
+  "review-request.md": "Review request for BioT",
+  "promotion.md": "From development to production",
+  "go-live-checklist.md": "Go-live checklist",
+  "deployment-record.json": "Record of what was created",
+};
+const CONFIRM = {
+  M9: ["A plugin runs in your environment", "What did you see it do?"],
+  M10: ["A dashboard or a query answers", "Which question did it answer?"],
+  M11: ["Your own device has sent data", "Which device was it?"],
+  M12: ["The way to production is prepared", "Who approved it?"],
+};
+
+function documentList(folder) {
+  const names = app.state.documents[folder];
+  if (!names.length) return null;
+  const open = app.sticky.document;
+  return h("div", { class: "documents" },
+    h("ul", {}, names.map((name) => h("li", {}, h("button", { type: "button", class: "link", "aria-expanded": String(open?.folder === folder && open.name === name), onclick: () => attempt(async () => {
+      const same = open?.folder === folder && open.name === name;
+      app.sticky.document = same ? null : { folder, name, ...(await call(`/api/document?${new URLSearchParams({ folder, name })}`)) };
+      draw({ keep: true });
+    }) }, DOCUMENTS[name] || name)))),
+    open?.folder === folder && h("article", { class: "document", tabindex: "0", "aria-label": DOCUMENTS[open.name] || open.name },
+      open.name.endsWith(".md") ? markdown(open.text) : h("pre", {}, open.text)),
+    h("p", { class: "muted" }, "In the folder ", h("code", {}, `${app.state.project}/${folder}`)));
+}
+
+function drawGoLive() {
+  const { documents } = app.state;
+  const milestones = app.state.milestones.filter((m) => CONFIRM[m.id]);
+  return [
+    heading("Extend and go live", "The rest happens outside the wizard. It writes the documents and keeps track of what you have reached."),
+    h("section", { class: "form" },
+      h("h2", {}, "Documents for the review with BioT"),
+      h("p", {}, "Drafts from your answers and from what was applied. Read them, then send the folder to your BioT contact yourself. The wizard sends nothing."),
+      h("div", { class: "actions" }, button(documents.handover.length ? "Write them again" : "Write the documents", () => run("handover"), { kind: documents.handover.length ? "secondary" : "primary" })),
+      progress("handover"),
+      documentList("handover")),
+    h("section", { class: "form" },
+      h("h2", {}, "A first plugin and first queries"),
+      h("p", {}, "An outline for a plugin and queries for a dashboard, with the names of your model. Nothing is deployed."),
+      h("div", { class: "actions" }, button(documents.extend.length ? "Write them again" : "Write the outline", () => run("extend"))),
+      progress("extend"),
+      documentList("extend")),
+    h("section", { class: "form" },
+      h("h2", {}, "What only you can confirm"),
+      milestones.map((m) => {
+        const [title, question] = CONFIRM[m.id];
+        if (m.reachedAt) return h("div", { class: "confirm on" }, icon("check"), h("p", {}, title, h("small", {}, `${m.reachedAt.slice(0, 10)}. ${m.detail}`)));
+        const problem = h("div");
+        const answer = input(app.sticky[m.id], (value) => { app.sticky[m.id] = value; }, { required: true });
+        return h("form", { class: "confirm", onsubmit: (event) => { event.preventDefault(); run("confirm", { milestone: m.id, note: answer.value }, { place: problem }); } },
+          h("span", { class: "dot" }),
+          h("div", {}, h("p", {}, title), h("div", { class: "confirm-row" }, field(question, answer), h("button", { type: "submit", class: "button secondary" }, "Confirm")), problem));
+      }),
+      progress("confirm")),
+    foot(null),
+  ];
+}
+
+// A small reader for the documents that the engine writes: headings, lists, tables, code.
+
+function inline(text) {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).filter(Boolean).map((piece) => {
+    if (piece.startsWith("`")) return h("code", {}, piece.slice(1, -1));
+    if (piece.startsWith("**")) return h("strong", {}, inline(piece.slice(2, -2)));
+    const link = piece.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/);
+    return link ? h("a", { href: link[2], target: "_blank", rel: "noreferrer" }, link[1]) : piece;
+  });
+}
+
+function markdown(text) {
+  const lines = text.split("\n");
+  const out = [];
+  const take = (test) => {
+    const taken = [];
+    while (lines.length && test(lines[0])) taken.push(lines.shift());
+    return taken;
+  };
+  const cells = (line) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
+  while (lines.length) {
+    const line = lines[0];
+    const title = line.match(/^(#{1,4}) (.*)/);
+    if (!line.trim()) lines.shift();
+    else if (title) {
+      lines.shift();
+      out.push(h(`h${Math.min(title[1].length + 2, 6)}`, {}, inline(title[2])));
+    } else if (line.startsWith("```")) {
+      lines.shift();
+      out.push(h("pre", {}, take((l) => !l.startsWith("```")).join("\n")));
+      lines.shift();
+    } else if (line.startsWith("|")) {
+      const [head, , ...body] = take((l) => l.startsWith("|")).map(cells);
+      out.push(h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, head.map((c) => h("th", {}, inline(c))))), h("tbody", {}, body.map((row) => h("tr", {}, row.map((c) => h("td", {}, inline(c)))))))));
+    } else if (/^\s*([-*]|\d+\.) /.test(line)) {
+      const ordered = /^\s*\d/.test(line);
+      const items = take((l) => /^\s*([-*]|\d+\.) /.test(l) || /^\s{2,}\S/.test(l));
+      out.push(h(ordered ? "ol" : "ul", {}, items.map((l) => h("li", {}, inline(l.replace(/^\s*([-*]|\d+\.) (\[ \] )?/, ""))))));
+    } else {
+      const words = take((l) => l.trim() && !/^(#{1,4} |```|\||\s*([-*]|\d+\.) )/.test(l));
+      out.push(h("p", {}, inline((words.length ? words : [lines.shift()]).join(" "))));
+    }
+  }
+  return out;
+}
+
+// Start
+
+document.getElementById("close").addEventListener("click", async () => {
+  if (app.profile && app.sticky.productChanged) {
+    toast("Your changes on this page are not saved", ["Drop them", () => { dropProduct(); draw(); }]);
+    return;
+  }
+  if (app.saving && !(await save())) {
+    toast("Your last change is not saved. Correct it first");
+    return;
+  }
+  try {
+    await call("/api/close", {});
+    stopped("The wizard is closed", "You can close this tab. Everything you did is saved in the project folder. Start the wizard again to continue.");
+  } catch (error) {
+    if (!(error instanceof Stopped)) toast(error.message);
+  }
+});
+
+window.addEventListener("resize", () => app.step === "model" && app.connectMap?.());
+window.addEventListener("beforeunload", (event) => { if (app.saving || app.problem || app.sticky.productChanged) event.preventDefault(); });
+
+async function start() {
+  const fromAddress = window.location.hash.slice(1);
+  if (fromAddress) window.history.replaceState(null, "", "/");
+  if (fromAddress.startsWith("once:")) sessionStorage.setItem(KEY, (await call("/api/enter", { ticket: fromAddress.slice(5) })).key);
+  else if (fromAddress) sessionStorage.setItem(KEY, fromAddress);
+  app.key = sessionStorage.getItem(KEY) || "";
+  [app.blueprints] = await Promise.all([call("/api/blueprints"), load()]);
+  app.job = app.state.job;
+  const saved = stepOf(sessionStorage.getItem(STEP));
+  const first = STEPS.find((step) => !step.done()) || STEPS[STEPS.length - 1];
+  app.step = saved && !saved.needs?.() ? saved.id : first.needs?.() ? "connect" : first.id;
+  app.heartbeat = setInterval(() => call("/api/job").catch(() => {}), 60000);
+  draw();
+  if (running()) await follow();
+}
+
+start().catch((error) => { if (!(error instanceof Stopped)) stopped("The wizard cannot open this project", error.message); });

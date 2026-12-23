@@ -1,0 +1,64 @@
+# BioT Onboarding Plugin
+
+From an empty BioT environment to a working data model and first device data, at your own pace. You describe your device. The plugin proposes a data model, shows what it would change, applies it after your confirmation, and sends first data from a virtual device.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/biot-onboarding:start` | Shows where you are and what comes next |
+| `/biot-onboarding:wizard` | Opens all the steps as a graphical wizard in your browser |
+| `/biot-onboarding:connect` | Checks the login, the BioT version and the add-ons |
+| `/biot-onboarding:interview` | Asks about your device in about 15 minutes and writes a solution profile |
+| `/biot-onboarding:plan` | Compares your data model with your environment. Changes nothing |
+| `/biot-onboarding:apply` | Creates the data model after your confirmation |
+| `/biot-onboarding:simulate` | Sends status, a session and measurements from a virtual device |
+| `/biot-onboarding:verify` | Checks the milestones. Changes nothing |
+| `/biot-onboarding:extend` | A sample plugin outline, starter queries and starter questions |
+| `/biot-onboarding:handover` | Solution document draft, ERD, review request, promotion steps, checklist |
+| `/biot-onboarding:status` | The milestones and the next action |
+
+## Install
+
+In Claude Code:
+
+```
+/plugin marketplace add biot-med/AI
+/plugin install biot-onboarding@biot-med-ai
+```
+
+You need:
+
+- Python 3.10 or later. The virtual device also needs `paho-mqtt` and tells you how to add it.
+- A development environment of BioT and a manufacturer admin login for it.
+- `~/.biot/.env` with `BIOT_API_URL`, `BIOT_DEVELOPER_USER` and `BIOT_DEVELOPER_PASS`, readable only by you (`chmod 600`). The wizard writes this file for you.
+
+Then open an empty folder for your project and run `/biot-onboarding:start`, or `/biot-onboarding:wizard` if you prefer a graphical interface. Both use the same project folder, so you can change between them.
+
+## Without Claude Code
+
+The engine works alone. The wizard is the easiest way to use it. Run this in your project folder, with the path to this plugin:
+
+```bash
+python3 engine/run.py wizard
+```
+
+Every other command that writes is a dry run without `--apply`.
+
+```bash
+python3 engine/run.py --help
+```
+
+Start from one of the blueprints in `engine/biot_onboard/blueprints/`, and write a profile as [profile.md](skills/biot-onboarding/references/profile.md) describes.
+
+## What it does with your data
+
+- The engine talks only to the BioT environment in your env file. It sends no usage data to anyone.
+- The wizard is a page that this engine serves on your own computer. Other computers cannot open it, and it loads nothing from the internet.
+- Your conversation is handled by Claude under your own agreement with Anthropic. Do not put real patient data into it.
+- Your password stays in the env file. The access token is kept in `~/.biot/onboarding-tokens.json`, which only you can read, until it expires. The next command uses it, so that BioT does not block you for too many sign-ins. You can delete the file at any time. The state in `.biot/onboarding/` holds no secret.
+- The engine never deletes anything, and changes only what it created. The one exception is the Patient template: it adds attributes there, only with your explicit confirmation.
+
+## License
+
+Use of this plugin is governed by the BioT Customer License in the root of this repository.

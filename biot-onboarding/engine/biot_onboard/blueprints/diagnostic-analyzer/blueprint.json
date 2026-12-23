@@ -1,0 +1,516 @@
+{
+  "schemaVersion": 1,
+  "name": "diagnostic-analyzer",
+  "title": "Diagnostic analyzer",
+  "summary": "An analyzer in a laboratory or a clinic tests samples of many patients. Each result is a record of its patient, and quality control events show that the analyzer can be trusted.",
+  "fits": [
+    "An analyzer or reader that tests samples of many patients",
+    "Results that belong to a patient, while the device does not",
+    "Quality control or calibration that must be documented"
+  ],
+  "entities": [
+    {
+      "key": "test_definition",
+      "kind": "record",
+      "scope": "global",
+      "label": "Test Definition",
+      "description": "One kind of test the analyzer can do. The same for every organization.",
+      "attributes": [
+        {
+          "key": "test_code",
+          "label": "Test Code",
+          "type": "label",
+          "role": "regular",
+          "phi": false,
+          "unique": true
+        },
+        {
+          "key": "result_unit",
+          "label": "Result Unit",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "reference_low",
+          "label": "Reference Low",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "reference_high",
+          "label": "Reference High",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "analyzer",
+      "kind": "device",
+      "label": "Analyzer",
+      "description": "One analyzer. It is not assigned to a patient.",
+      "attributes": [
+        {
+          "key": "location",
+          "label": "Location",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "analyzer_state",
+          "label": "Analyzer State",
+          "type": "single_select",
+          "role": "status",
+          "phi": false,
+          "options": [
+            {
+              "key": "ready",
+              "label": "Ready"
+            },
+            {
+              "key": "running",
+              "label": "Running"
+            },
+            {
+              "key": "blocked",
+              "label": "Blocked"
+            },
+            {
+              "key": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "reagent_level",
+          "label": "Reagent Level",
+          "type": "integer",
+          "role": "status",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        },
+        {
+          "key": "chamber_temperature",
+          "label": "Chamber Temperature",
+          "type": "decimal",
+          "role": "status",
+          "phi": false,
+          "unit": "C",
+          "range": [
+            0,
+            60
+          ]
+        },
+        {
+          "key": "runs_since_control",
+          "label": "Runs Since Last Control",
+          "type": "integer",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "software_version",
+          "label": "Software Version",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "target_temperature",
+          "label": "Target Temperature",
+          "type": "decimal",
+          "role": "configuration",
+          "phi": false,
+          "unit": "C",
+          "range": [
+            20,
+            45
+          ]
+        },
+        {
+          "key": "control_interval",
+          "label": "Control Interval",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "runs",
+          "range": [
+            1,
+            500
+          ]
+        }
+      ]
+    },
+    {
+      "key": "analysis_run",
+      "kind": "session",
+      "of": "analyzer",
+      "label": "Analysis Run",
+      "description": "One run of the analyzer with one or more samples.",
+      "attributes": [
+        {
+          "key": "run_type",
+          "label": "Run Type",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "samples",
+              "label": "Samples"
+            },
+            {
+              "key": "control",
+              "label": "Control"
+            },
+            {
+              "key": "calibration",
+              "label": "Calibration"
+            }
+          ]
+        },
+        {
+          "key": "samples_tested",
+          "label": "Samples Tested",
+          "type": "integer",
+          "role": "summary",
+          "phi": false
+        },
+        {
+          "key": "samples_failed",
+          "label": "Samples Failed",
+          "type": "integer",
+          "role": "summary",
+          "phi": false
+        },
+        {
+          "key": "run_minutes",
+          "label": "Run Minutes",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "min"
+        }
+      ]
+    },
+    {
+      "key": "analyzer_alert",
+      "kind": "device-alert",
+      "of": "analyzer",
+      "label": "Analyzer Alert",
+      "description": "The analyzer is blocked or needs attention.",
+      "attributes": [
+        {
+          "key": "cause",
+          "label": "Cause",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "control_failed",
+              "label": "Control Failed"
+            },
+            {
+              "key": "reagent_low",
+              "label": "Reagent Low"
+            },
+            {
+              "key": "temperature",
+              "label": "Temperature"
+            },
+            {
+              "key": "error",
+              "label": "Error"
+            }
+          ]
+        },
+        {
+          "key": "measured_value",
+          "label": "Measured Value",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "test_result",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Test Result",
+      "description": "One result of one patient.",
+      "attributes": [
+        {
+          "key": "sample_number",
+          "label": "Sample Number",
+          "type": "label",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "result_value",
+          "label": "Result Value",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "result_flag",
+          "label": "Result Flag",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "low",
+              "label": "Low"
+            },
+            {
+              "key": "normal",
+              "label": "Normal"
+            },
+            {
+              "key": "high",
+              "label": "High"
+            },
+            {
+              "key": "invalid",
+              "label": "Invalid"
+            }
+          ]
+        },
+        {
+          "key": "result_state",
+          "label": "Result State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "preliminary",
+              "label": "Preliminary"
+            },
+            {
+              "key": "final",
+              "label": "Final"
+            },
+            {
+              "key": "corrected",
+              "label": "Corrected"
+            }
+          ]
+        },
+        {
+          "key": "measured_at",
+          "label": "Measured At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "tested_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Test Results"
+        },
+        {
+          "key": "test_kind",
+          "label": "Test Definition",
+          "to": "test_definition",
+          "reverseLabel": "Test Results"
+        },
+        {
+          "key": "source_run",
+          "label": "Analysis Run",
+          "to": "analysis_run",
+          "reverseLabel": "Test Results"
+        },
+        {
+          "key": "source_analyzer",
+          "label": "Analyzer",
+          "to": "analyzer",
+          "required": true,
+          "reverseLabel": "Test Results"
+        }
+      ]
+    },
+    {
+      "key": "control_event",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Quality Control Event",
+      "description": "One control measurement with its expected and measured value.",
+      "attributes": [
+        {
+          "key": "control_level",
+          "label": "Control Level",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "low",
+              "label": "Low"
+            },
+            {
+              "key": "normal",
+              "label": "Normal"
+            },
+            {
+              "key": "high",
+              "label": "High"
+            }
+          ]
+        },
+        {
+          "key": "control_lot",
+          "label": "Control Lot",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "expected_value",
+          "label": "Expected Value",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "control_value",
+          "label": "Measured Value",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "passed",
+          "label": "Passed",
+          "type": "boolean",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "performed_at",
+          "label": "Performed At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": false
+        }
+      ],
+      "references": [
+        {
+          "key": "controlled_analyzer",
+          "label": "Analyzer",
+          "to": "analyzer",
+          "required": true,
+          "reverseLabel": "Quality Control Events"
+        }
+      ]
+    },
+    {
+      "key": "patient",
+      "kind": "patient",
+      "label": "Patient",
+      "attributes": [
+        {
+          "key": "record_number",
+          "label": "Medical Record Number",
+          "type": "label",
+          "role": "regular",
+          "phi": true,
+          "identifiesPerson": true
+        }
+      ]
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "analyzer",
+      "attributes": [
+        "_id",
+        "location",
+        "analyzer_state",
+        "reagent_level",
+        "runs_since_control"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "test_result",
+      "attributes": [
+        "tested_patient",
+        "test_kind",
+        "result_value",
+        "result_flag",
+        "result_state",
+        "measured_at"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "control_event",
+      "attributes": [
+        "controlled_analyzer",
+        "control_level",
+        "expected_value",
+        "control_value",
+        "passed",
+        "performed_at"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "analysis_run",
+      "attributes": [
+        "_device",
+        "_startTime",
+        "_state",
+        "run_type",
+        "samples_tested",
+        "samples_failed"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "analyzer",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "analyzer_state",
+        "reagent_level",
+        "chamber_temperature",
+        "software_version"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "How many samples failed per analyzer in the last 30 days?",
+    "Which analyzers failed a quality control event in the last seven days?",
+    "How are the results spread over low, normal and high for each test?"
+  ],
+  "samplePluginNeeds": [
+    "control_event.passed",
+    "test_result.result_flag.invalid",
+    "test_result.result_state.preliminary",
+    "analyzer_alert.cause.control_failed"
+  ]
+}

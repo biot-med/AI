@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Milestones and local state",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "apiUrl": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capabilities": {
+      "$ref": "plan.json#/$defs/capabilities"
+    },
+    "milestones": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "reachedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "by": {
+            "enum": [
+              "check",
+              "user"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "reachedAt",
+          "by",
+          "detail"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "milestones"
+  ],
+  "additionalProperties": false
+}

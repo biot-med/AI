@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "device": "therapy_device",
+  "session": "treatment",
+  "sessionMinutes": 20,
+  "status": [
+    {
+      "key": "battery_level",
+      "start": 88,
+      "perHour": -12
+    },
+    {
+      "key": "device_state",
+      "value": "ready"
+    },
+    {
+      "key": "treatment_hours",
+      "start": 41.5,
+      "perHour": 1
+    },
+    {
+      "key": "firmware_version",
+      "value": "2.1.0"
+    }
+  ],
+  "measurements": [
+    {
+      "key": "intensity",
+      "mean": 12,
+      "spread": 1.5,
+      "everySeconds": 30
+    },
+    {
+      "key": "skin_contact",
+      "mean": 94,
+      "spread": 4,
+      "everySeconds": 30
+    }
+  ],
+  "summary": [
+    {
+      "key": "prescribed_minutes",
+      "value": 20
+    },
+    {
+      "key": "actual_minutes",
+      "value": 20
+    },
+    {
+      "key": "average_intensity",
+      "of": "intensity",
+      "function": "average"
+    },
+    {
+      "key": "highest_intensity",
+      "of": "intensity",
+      "function": "highest"
+    },
+    {
+      "key": "ended_by",
+      "value": "program"
+    }
+  ],
+  "records": [
+    {
+      "entity": "prescription",
+      "once": true,
+      "values": [
+        {
+          "key": "start_date",
+          "at": "start"
+        },
+        {
+          "key": "treatments_per_week",
+          "value": 5
+        },
+        {
+          "key": "minutes",
+          "value": 20
+        },
+        {
+          "key": "level",
+          "value": 4
+        },
+        {
+          "key": "state",
+          "value": "active"
+        },
+        {
+          "key": "instructions",
+          "value": "Synthetic prescription of a virtual patient"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "stopped-early",
+      "description": "The patient stops the treatment after eight minutes.",
+      "override": [
+        {
+          "key": "actual_minutes",
+          "value": 8
+        },
+        {
+          "key": "ended_by",
+          "value": "patient"
+        }
+      ]
+    },
+    {
+      "name": "poor-contact",
+      "description": "The electrodes do not touch the skin well.",
+      "override": [
+        {
+          "key": "skin_contact",
+          "mean": 38,
+          "spread": 9,
+          "everySeconds": 30
+        }
+      ]
+    }
+  ]
+}

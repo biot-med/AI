@@ -17,6 +17,10 @@ on its own; the skills are what Claude follows when you ask it to do the work.
   REST API: auth module, service layers, endpoint lookup, live calls, and error
   diagnosis. Commands: `/biot-integrator:auth`, `configure`, `debug`,
   `endpoint-run`, `endpoint-sample`, `integrate`, `service`.
+- [biot-onboarding](biot-onboarding/) — self-paced onboarding: describe your
+  device, get a data model, apply it to your environment and send first data
+  from a virtual device. Start with `/biot-onboarding:wizard` in the browser,
+  or `/biot-onboarding:start` in the chat.
 
 Plugins install through the repo's marketplace manifest
 ([.claude-plugin/marketplace.json](.claude-plugin/marketplace.json)). In Claude

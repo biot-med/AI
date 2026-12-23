@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Simulator profile",
+  "description": "What the virtual device sends for a blueprint. Keys are neutral model keys.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "device": {
+      "$ref": "neutral-model.json#/$defs/key"
+    },
+    "session": {
+      "$ref": "neutral-model.json#/$defs/key"
+    },
+    "patient": {
+      "enum": [
+        "assigned",
+        "records",
+        "none"
+      ],
+      "description": "assigned (default): the device and its session belong to a patient. records: only the records name a patient. none: no patient at all."
+    },
+    "sessionMinutes": {
+      "type": "number",
+      "minimum": 1
+    },
+    "status": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signal"
+      }
+    },
+    "measurements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signal"
+      }
+    },
+    "summary": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signal"
+      }
+    },
+    "records": {
+      "type": "array",
+      "description": "Records that the session leaves behind, in this order. References to the device, the session, the patient and earlier records are filled in.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "once": {
+            "type": "boolean",
+            "description": "Created by the first session and used again by the next ones."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/signal"
+            }
+          }
+        },
+        "required": [
+          "entity",
+          "values"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "override": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/signal"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "override"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "device",
+    "session",
+    "sessionMinutes",
+    "status",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "signal": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "neutral-model.json#/$defs/key"
+        },
+        "mean": {
+          "type": "number"
+        },
+        "spread": {
+          "type": "number",
+          "minimum": 0
+        },
+        "start": {
+          "type": "number"
+        },
+        "perHour": {
+          "type": "number"
+        },
+        "value": {
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ]
+        },
+        "everySeconds": {
+          "type": "number",
+          "minimum": 1
+        },
+        "of": {
+          "$ref": "neutral-model.json#/$defs/key",
+          "description": "A summary value taken from this measurement."
+        },
+        "function": {
+          "enum": [
+            "average",
+            "lowest",
+            "highest"
+          ]
+        },
+        "at": {
+          "enum": [
+            "start",
+            "end"
+          ],
+          "description": "The time the session started or ended."
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "device": "implant",
+  "session": "follow_up",
+  "sessionMinutes": 20,
+  "status": [
+    {
+      "key": "battery_voltage",
+      "mean": 3.0,
+      "spread": 0.1
+    },
+    {
+      "key": "battery_state",
+      "value": "good"
+    },
+    {
+      "key": "therapy_on",
+      "value": true
+    },
+    {
+      "key": "implant_firmware",
+      "value": "1.0.3"
+    }
+  ],
+  "measurements": [
+    {
+      "key": "lead_impedance",
+      "mean": 820,
+      "spread": 60,
+      "everySeconds": 60
+    },
+    {
+      "key": "stimulation_current",
+      "mean": 2.4,
+      "spread": 0.3,
+      "everySeconds": 60
+    }
+  ],
+  "summary": [
+    {
+      "key": "average_impedance",
+      "of": "lead_impedance",
+      "function": "average"
+    },
+    {
+      "key": "highest_current",
+      "of": "stimulation_current",
+      "function": "highest"
+    },
+    {
+      "key": "settings_changed",
+      "value": false
+    }
+  ],
+  "records": [
+    {
+      "entity": "study",
+      "once": true,
+      "values": [
+        {
+          "key": "protocol_number",
+          "value": "SYN-PROTOCOL-01"
+        },
+        {
+          "key": "phase",
+          "value": "feasibility"
+        },
+        {
+          "key": "planned_subjects",
+          "value": 20
+        },
+        {
+          "key": "study_state",
+          "value": "enrolling"
+        }
+      ]
+    },
+    {
+      "entity": "subject",
+      "once": true,
+      "values": [
+        {
+          "key": "subject_code",
+          "value": "SYN-001"
+        },
+        {
+          "key": "study_arm",
+          "value": "treatment"
+        },
+        {
+          "key": "subject_state",
+          "value": "enrolled"
+        },
+        {
+          "key": "consent_date",
+          "at": "start"
+        }
+      ]
+    },
+    {
+      "entity": "implantation",
+      "once": true,
+      "values": [
+        {
+          "key": "implanted_on",
+          "at": "start"
+        },
+        {
+          "key": "implant_side",
+          "value": "left"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "high-impedance",
+      "description": "The lead impedance is far above normal.",
+      "override": [
+        {
+          "key": "lead_impedance",
+          "mean": 3100,
+          "spread": 200,
+          "everySeconds": 60
+        }
+      ]
+    },
+    {
+      "name": "battery-low",
+      "description": "The implant's battery must be replaced soon.",
+      "override": [
+        {
+          "key": "battery_voltage",
+          "mean": 2.2,
+          "spread": 0.05
+        },
+        {
+          "key": "battery_state",
+          "value": "replace_soon"
+        }
+      ]
+    }
+  ]
+}

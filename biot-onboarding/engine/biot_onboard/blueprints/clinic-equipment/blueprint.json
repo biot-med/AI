@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 1,
+  "name": "clinic-equipment",
+  "title": "Clinic equipment",
+  "summary": "Staff of a clinic treat with a system that stays in the clinic. The manufacturer follows the fleet, the consumables and the service. The model holds no patient data.",
+  "fits": [
+    "A system that stays in a clinic and is used by trained operators",
+    "Consumables or handpieces that wear out",
+    "A manufacturer or distributor that services the fleet"
+  ],
+  "entities": [
+    {
+      "key": "operator",
+      "kind": "organization-user",
+      "label": "Operator",
+      "description": "A trained person who treats with the system.",
+      "attributes": [
+        {
+          "key": "training_level",
+          "label": "Training Level",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "basic",
+              "label": "Basic"
+            },
+            {
+              "key": "advanced",
+              "label": "Advanced"
+            },
+            {
+              "key": "trainer",
+              "label": "Trainer"
+            }
+          ]
+        },
+        {
+          "key": "trained_until",
+          "label": "Trained Until",
+          "type": "date",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "system",
+      "kind": "device",
+      "label": "Treatment System",
+      "description": "One system in a clinic, with its state and its service settings.",
+      "attributes": [
+        {
+          "key": "model_type",
+          "label": "Model",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "standard",
+              "label": "Standard"
+            },
+            {
+              "key": "plus",
+              "label": "Plus"
+            }
+          ]
+        },
+        {
+          "key": "installed_on",
+          "label": "Installed On",
+          "type": "date",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "room",
+          "label": "Room",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "system_state",
+          "label": "System State",
+          "type": "single_select",
+          "role": "status",
+          "phi": false,
+          "options": [
+            {
+              "key": "idle",
+              "label": "Idle"
+            },
+            {
+              "key": "in_use",
+              "label": "In Use"
+            },
+            {
+              "key": "service_needed",
+              "label": "Service Needed"
+            },
+            {
+              "key": "off",
+              "label": "Off"
+            }
+          ]
+        },
+        {
+          "key": "treatment_count",
+          "label": "Total Treatments",
+          "type": "integer",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "coolant_temperature",
+          "label": "Coolant Temperature",
+          "type": "decimal",
+          "role": "status",
+          "phi": false,
+          "unit": "C",
+          "range": [
+            0,
+            60
+          ]
+        },
+        {
+          "key": "software_version",
+          "label": "Software Version",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "last_error",
+          "label": "Last Error Code",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "service_interval",
+          "label": "Service Interval",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "treatments",
+          "range": [
+            50,
+            5000
+          ]
+        },
+        {
+          "key": "energy_limit",
+          "label": "Energy Limit",
+          "type": "decimal",
+          "role": "configuration",
+          "phi": false,
+          "unit": "J",
+          "range": [
+            1,
+            100
+          ]
+        }
+      ]
+    },
+    {
+      "key": "procedure",
+      "kind": "session",
+      "of": "system",
+      "label": "Treatment",
+      "description": "One treatment by an operator.",
+      "attributes": [
+        {
+          "key": "treatment_type",
+          "label": "Treatment Type",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "type_a",
+              "label": "Type A"
+            },
+            {
+              "key": "type_b",
+              "label": "Type B"
+            },
+            {
+              "key": "test",
+              "label": "Test"
+            }
+          ]
+        },
+        {
+          "key": "pulses",
+          "label": "Pulses",
+          "type": "integer",
+          "role": "summary",
+          "phi": false
+        },
+        {
+          "key": "energy_delivered",
+          "label": "Energy Delivered",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "J"
+        },
+        {
+          "key": "active_minutes",
+          "label": "Active Minutes",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "min"
+        },
+        {
+          "key": "completed",
+          "label": "Completed",
+          "type": "boolean",
+          "role": "summary",
+          "phi": false
+        }
+      ],
+      "references": [
+        {
+          "key": "treated_by",
+          "label": "Operator",
+          "to": "operator",
+          "reverseLabel": "Treatments"
+        }
+      ]
+    },
+    {
+      "key": "service_alert",
+      "kind": "device-alert",
+      "of": "system",
+      "label": "Service Alert",
+      "description": "The system needs service or a new consumable.",
+      "attributes": [
+        {
+          "key": "cause",
+          "label": "Cause",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "interval_reached",
+              "label": "Interval Reached"
+            },
+            {
+              "key": "consumable_empty",
+              "label": "Consumable Empty"
+            },
+            {
+              "key": "temperature",
+              "label": "Temperature"
+            },
+            {
+              "key": "error",
+              "label": "Error"
+            }
+          ]
+        },
+        {
+          "key": "error_code",
+          "label": "Error Code",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "consumable",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Consumable",
+      "description": "A handpiece or another part that wears out.",
+      "attributes": [
+        {
+          "key": "part_type",
+          "label": "Part Type",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "handpiece",
+              "label": "Handpiece"
+            },
+            {
+              "key": "tip",
+              "label": "Tip"
+            },
+            {
+              "key": "filter",
+              "label": "Filter"
+            }
+          ]
+        },
+        {
+          "key": "part_lot",
+          "label": "Lot Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "uses_left",
+          "label": "Uses Left",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "range": [
+            0,
+            10000
+          ]
+        },
+        {
+          "key": "expires_on",
+          "label": "Expires On",
+          "type": "date",
+          "role": "regular",
+          "phi": false
+        }
+      ],
+      "references": [
+        {
+          "key": "used_in",
+          "label": "Treatment System",
+          "to": "system",
+          "required": true,
+          "reverseLabel": "Consumables"
+        }
+      ]
+    },
+    {
+      "key": "service_event",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Service Event",
+      "description": "One visit or remote repair.",
+      "attributes": [
+        {
+          "key": "service_type",
+          "label": "Service Type",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "installation",
+              "label": "Installation"
+            },
+            {
+              "key": "planned",
+              "label": "Planned"
+            },
+            {
+              "key": "repair",
+              "label": "Repair"
+            },
+            {
+              "key": "software_update",
+              "label": "Software Update"
+            }
+          ]
+        },
+        {
+          "key": "performed_on",
+          "label": "Performed On",
+          "type": "date_time",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "result",
+          "label": "Result",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "solved",
+              "label": "Solved"
+            },
+            {
+              "key": "open",
+              "label": "Open"
+            }
+          ]
+        },
+        {
+          "key": "work_done",
+          "label": "Work Done",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "serviced_system",
+          "label": "Treatment System",
+          "to": "system",
+          "required": true,
+          "reverseLabel": "Service Events"
+        }
+      ]
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "system",
+      "attributes": [
+        "_id",
+        "room",
+        "system_state",
+        "treatment_count",
+        "software_version"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "procedure",
+      "attributes": [
+        "_device",
+        "_startTime",
+        "_state",
+        "treatment_type",
+        "pulses",
+        "energy_delivered",
+        "completed"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "consumable",
+      "attributes": [
+        "used_in",
+        "part_type",
+        "uses_left",
+        "expires_on"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "system",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "model_type",
+        "system_state",
+        "treatment_count",
+        "coolant_temperature",
+        "software_version",
+        "last_error"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "expand",
+      "entity": "system",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "model_type",
+        "installed_on",
+        "room",
+        "system_state",
+        "treatment_count",
+        "coolant_temperature",
+        "software_version",
+        "last_error",
+        "service_interval",
+        "energy_limit"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "service_event",
+      "attributes": [
+        "serviced_system",
+        "service_type",
+        "performed_on",
+        "result"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "How many treatments did each organization do in the last 30 days?",
+    "Which systems need service now?",
+    "Which consumables have fewer than 50 uses left?"
+  ],
+  "samplePluginNeeds": [
+    "procedure.completed",
+    "consumable.part_type.handpiece",
+    "consumable.uses_left",
+    "service_alert.cause.consumable_empty"
+  ]
+}

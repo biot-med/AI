@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "device": "system",
+  "session": "procedure",
+  "patient": "none",
+  "sessionMinutes": 15,
+  "status": [
+    {
+      "key": "system_state",
+      "value": "idle"
+    },
+    {
+      "key": "treatment_count",
+      "start": 412
+    },
+    {
+      "key": "coolant_temperature",
+      "mean": 21.5,
+      "spread": 1
+    },
+    {
+      "key": "software_version",
+      "value": "5.2.1"
+    },
+    {
+      "key": "last_error",
+      "value": "none"
+    }
+  ],
+  "summary": [
+    {
+      "key": "pulses",
+      "mean": 240,
+      "spread": 30
+    },
+    {
+      "key": "energy_delivered",
+      "mean": 1850,
+      "spread": 120
+    },
+    {
+      "key": "active_minutes",
+      "mean": 11,
+      "spread": 2
+    },
+    {
+      "key": "completed",
+      "value": true
+    }
+  ],
+  "records": [
+    {
+      "entity": "consumable",
+      "once": true,
+      "values": [
+        {
+          "key": "part_type",
+          "value": "handpiece"
+        },
+        {
+          "key": "part_lot",
+          "value": "SYN-0001"
+        },
+        {
+          "key": "uses_left",
+          "value": 180
+        }
+      ]
+    },
+    {
+      "entity": "service_event",
+      "once": true,
+      "values": [
+        {
+          "key": "service_type",
+          "value": "installation"
+        },
+        {
+          "key": "performed_on",
+          "at": "start"
+        },
+        {
+          "key": "result",
+          "value": "solved"
+        },
+        {
+          "key": "work_done",
+          "value": "Synthetic installation of a virtual system"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "service-needed",
+      "description": "The system asks for service after an error.",
+      "override": [
+        {
+          "key": "system_state",
+          "value": "service_needed"
+        },
+        {
+          "key": "last_error",
+          "value": "E-104"
+        },
+        {
+          "key": "completed",
+          "value": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,354 @@
+"""BioT environment client: login, capability detection, reads, writes with read-back.
+
+One token is reused, also by the next command, until it expires. Writes are spaced out (OB-13).
+A write that ends without a clear answer is never sent again blindly: the caller's read decides
+whether it landed (OB-06).
+"""
+
+import contextlib
+import hashlib
+import http.client
+import json
+import os
+import stat
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Protocol
+
+DEFAULT_ENV_FILE = "~/.biot/.env"
+ENV_FILE_VARIABLE = "BIOT_ENV_FILE"  # another default, for a whole session
+# In the home folder and never next to a project, so that no repository can pick it up.
+TOKEN_FILE = "~/.biot/onboarding-tokens.json"
+TOKEN_RESERVE = timedelta(minutes=5)  # a token this close to its end is not used again
+# Only a user of the organization can create patients there. BioT refuses the manufacturer's login.
+LOGINS = {
+    "developer": ("BIOT_DEVELOPER_USER", "BIOT_DEVELOPER_PASS"),
+    "organization": ("ONB_ORG_ADMIN_USER", "ONB_ORG_ADMIN_PASS"),
+}
+USER_AGENT = "biot-onboard/0.1"
+WRITES_PER_SECOND = 2
+MAX_SIGN_INS = 3
+TIMEOUT = 150
+PAGE_SIZE = 100
+# A change of a large Patient template can take two minutes behind a 504.
+READ_BACK_WAITS = (0, 2, 5, 10, 20, 30, 60)
+PORTALS = {"manufacturer": "MANUFACTURER_PORTAL", "organization": "ORGANIZATION_PORTAL"}
+
+
+class BiotError(Exception):
+    """A problem with the environment or its answer. The message is safe to print."""
+
+
+class ApiError(BiotError):
+    def __init__(self, method, path, status, answer):
+        self.status, self.answer = status, answer
+        self.code = answer.get("code") if isinstance(answer, dict) else None
+        detail = answer.get("message") if isinstance(answer, dict) else answer
+        super().__init__(f"{method} {path.split('?')[0]} answered {status}: {self.code} {detail}")
+
+
+class WriteUnclear(BiotError):
+    """The write gave no clear answer and a read does not show it. Run the command again."""
+
+
+class EnvironmentProvider(Protocol):
+    """Port that supplies an environment (OB-11). A `tenant` adapter can follow later."""
+
+    def api_url(self) -> str: ...
+
+    def credentials(self) -> tuple[str, str]: ...
+
+    def saved_token(self) -> str | None: ...
+
+    def save_token(self, token: str | None, expires: str | None = None) -> None: ...
+
+
+class ExistingEnvironment:
+    """An environment that BioT already stood up, described by an env file (OB-26)."""
+
+    def __init__(self, env_file=DEFAULT_ENV_FILE, login="developer"):
+        self._login = login
+        self.path = Path(env_file).expanduser()
+        if not self.path.is_file():
+            raise BiotError(f"there is no env file at {self.path}")
+        if os.name == "posix" and stat.S_IMODE(self.path.stat().st_mode) & 0o077:
+            raise BiotError(f"other users can read {self.path}. Run: chmod 600 {self.path}")
+        self._values = self._read()
+
+    def _read(self):
+        values = {}
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            key, equals, value = line.strip().removeprefix("export ").partition("=")
+            if equals and not key.startswith("#"):
+                values[key.strip()] = value.strip().strip("\"'")
+        return values
+
+    def _need(self, key):
+        if not self._values.get(key):
+            raise BiotError(f"{key} is missing in {self.path}")
+        return self._values[key]
+
+    def api_url(self):
+        url = self._need("BIOT_API_URL").rstrip("/")
+        parts = urllib.parse.urlparse(url)
+        local = parts.hostname in ("localhost", "127.0.0.1")
+        if parts.scheme != "https" and not (parts.scheme == "http" and local):
+            raise BiotError("BIOT_API_URL must start with https://")
+        return url
+
+    def credentials(self):
+        user, password = LOGINS[self._login]
+        return self._need(user), self._need(password)
+
+    # The token of an earlier command. BioT allows about 10 sign-ins in 10 minutes, and first data
+    # takes about as many commands. The file has the protection of the env file (mode 600).
+
+    def _token_key(self):
+        """Changes with the address, the user and the password, so an old token is never found."""
+        return hashlib.sha256("\n".join([self.api_url(), *self.credentials()]).encode()).hexdigest()
+
+    @staticmethod
+    def _tokens():
+        path = Path(TOKEN_FILE).expanduser()
+        try:
+            if path.is_symlink() or (os.name == "posix" and path.stat().st_mode & 0o077):
+                return {}
+            kept, limit = {}, datetime.now(timezone.utc) + TOKEN_RESERVE
+            for key, item in json.loads(path.read_text(encoding="utf-8")).items():
+                if datetime.fromisoformat(item["expires"].replace("Z", "+00:00")) > limit:
+                    kept[key] = {"token": item["token"], "expires": item["expires"]}
+            return kept
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def saved_token(self):
+        return self._tokens().get(self._token_key(), {}).get("token")
+
+    def save_token(self, token, expires=None):
+        """Keep the token, or forget it when it is None. Without the file, only memory is used."""
+        tokens = self._tokens()
+        tokens.pop(self._token_key(), None)
+        if token and expires:
+            tokens[self._token_key()] = {"token": token, "expires": expires}
+        path = Path(TOKEN_FILE).expanduser()
+        temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            temporary.unlink(missing_ok=True)
+            file = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(file, "w", encoding="utf-8") as stream:
+                json.dump(tokens, stream)
+            os.replace(temporary, path)
+
+
+def search_path(path, **request):
+    return f"{path}?searchRequest={urllib.parse.quote(json.dumps(request))}"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the token to another address, so it counts as an answer."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+class Environment:
+    def __init__(self, provider, sleep=time.sleep, clock=time.monotonic):
+        self.url = provider.api_url()
+        self._provider = provider
+        self._sleep, self._clock = sleep, clock
+        self._opener = urllib.request.build_opener(_NoRedirect)
+        self._token = None
+        self._sign_ins = 0
+        self._last_write = None
+        self.writes = 0
+
+    def pause(self, seconds):
+        self._sleep(seconds)
+
+    # Transport
+
+    def _open(self, method, path, body=None):
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
+        try:
+            with self._opener.open(request, timeout=TIMEOUT) as response:
+                status, raw, retry_after = response.status, response.read(), None
+        except urllib.error.HTTPError as error:
+            status, retry_after = error.code, error.headers.get("Retry-After")
+            try:
+                raw = error.read()
+            except (OSError, http.client.HTTPException):
+                raw = None
+        except (OSError, http.client.HTTPException) as error:
+            return 0, f"no answer ({error})", None
+        try:
+            answer = json.loads(raw) if raw else None
+        except ValueError:
+            # BioT answers JSON. Anything else comes from the proxy in front of it.
+            answer = "the proxy answered, not BioT"
+        return status, answer, retry_after
+
+    def _call(self, method, path, body=None):
+        """One request. Waits when rate limited, and signs in again once when the token expired.
+
+        `body` can be a function. Then every attempt sends a freshly built body.
+        """
+        if self._token is None:
+            self._token = self._provider.saved_token()
+        if self._token is None:
+            self.sign_in()
+        renewed = False
+        for attempt in range(6):
+            content = body() if callable(body) else body
+            status, answer, retry_after = self._open(method, path, content)
+            if status == 429:
+                wait = int(retry_after) if (retry_after or "").isdigit() else 2**attempt
+                self._sleep(min(wait, 60))
+            elif status == 401 and not renewed:
+                renewed = True
+                self.sign_in()
+            else:
+                break
+        return status, answer
+
+    def sign_in(self):
+        """The proxy allows about 10 sign-ins per 10 minutes, so a run stops after 3."""
+        if self._sign_ins >= MAX_SIGN_INS:
+            raise BiotError("signed in too often in one run. Wait ten minutes")
+        self._sign_ins += 1
+        self._token = None
+        self._provider.save_token(None)
+        username, password = self._provider.credentials()
+        body = {"username": username, "password": password}
+        status, answer, _ = self._open("POST", "/ums/v2/users/login", body)
+        if status == 429 or not isinstance(answer, dict):
+            raise BiotError(f"the proxy stopped the sign-in ({status}). Try again in ten minutes")
+        if status != 200:
+            raise BiotError(
+                f"sign-in failed ({status}, {answer.get('code')}). Check the login in the env file"
+            )
+        self._token = answer["accessJwt"]["token"]
+        self._provider.save_token(self._token, answer["accessJwt"].get("expiration"))
+
+    # Reads
+
+    def try_get(self, path):
+        return self._call("GET", path)
+
+    def get(self, path):
+        status, answer = self._call("GET", path)
+        if status != 200:
+            raise ApiError("GET", path, status, answer)
+        return answer
+
+    def search(self, path, **request):
+        return self.get(search_path(path, **request))
+
+    def count(self, path, filters):
+        """Total of a search. `limit: 0` is rejected, so this asks for one item."""
+        answer = self.search(path, filter=filters, limit=1)
+        return answer["metadata"]["page"]["totalResults"]
+
+    def templates(self):
+        """Every template. Only searchRequest pages this list.
+
+        The pages have no fixed order, so a change in between can hide a template. Then the list is
+        read again.
+        """
+        for _ in range(3):
+            found, page, total = {}, 0, 1
+            while page * PAGE_SIZE < total:
+                answer = self.search("/settings/v1/templates", limit=PAGE_SIZE, page=page)
+                found |= {template["id"]: template for template in answer["data"]}
+                total = answer["metadata"]["page"]["totalResults"]
+                page += 1
+            if len(found) == total:
+                return list(found.values())
+        raise BiotError("the template list keeps changing. Run the command again")
+
+    def template(self, template_id):
+        return self.get(f"/settings/v1/templates/{template_id}")
+
+    def portal_views(self, portal):
+        return self.get(f"/settings/v1/portal-builder/{PORTALS[portal]}/views")["views"]
+
+    def portal_view(self, portal, view_id):
+        return self.get(f"/settings/v1/portal-builder/{PORTALS[portal]}/views/{view_id}")
+
+    # Capabilities
+
+    def detect(self, templates=None):
+        """What this environment can do (OB-09). Later steps use this, never an assumed version."""
+        status, answer = self.try_get("/settings/v1/system/properties")
+        version = answer.get("biotVersion") if status == 200 else None
+        if templates is None:
+            templates = self.templates()
+        views, _ = self.try_get(f"/settings/v1/portal-builder/{PORTALS['manufacturer']}/views")
+        status, state = self.try_get("/dms/v1/analytics/db/state")
+        return {
+            "biotVersion": version,
+            "genericEntities": self.generic_entities(templates),
+            "portalBuilder": views == 200,
+            "analyticsDb": state if status == 200 else None,
+            # No probe exists yet: the Studio's address and its release flag
+            # are open.
+            "aiStudio": None,
+        }
+
+    def generic_entities(self, templates):
+        """v3, v1, or None when no template exists yet to ask with."""
+        generic = next((t for t in templates if t["entityTypeName"] == "generic-entity"), None)
+        if not generic:
+            return None
+        base = "/generic-entity/{}/generic-entities"
+        path = f"{base.format('v3')}/{generic['name']}"
+        if self.try_get(search_path(path, limit=1))[0] == 200:
+            return "v3"
+        by_template = {"_templateId": {"eq": generic["id"]}}
+        path = search_path(base.format("v1"), filter=by_template, limit=1)
+        return "v1" if self.try_get(path)[0] == 200 else None
+
+    # Writes
+
+    def write(self, method, path, body, landed):
+        """Send one write and confirm it by a read.
+
+        `landed` gets BioT's answer, or None when there was no clear one. It reads the environment
+        and returns the live object, or None. ApiError means one thing only: BioT refused the write.
+        Returns (HTTP status, live object).
+        """
+        if self._last_write is not None:
+            pause = self._last_write + 1 / WRITES_PER_SECOND - self._clock()
+            if pause > 0:
+                self._sleep(pause)
+        self.writes += 1
+        status, answer = self._call(method, path, body)
+        self._last_write = self._clock()
+        if 400 <= status < 500:
+            raise ApiError(method, path, status, answer)
+        # 0 and 5xx say nothing about the write: it may still be running.
+        clear = answer if 200 <= status < 300 and isinstance(answer, dict) else None
+        for wait in READ_BACK_WAITS:
+            if wait:
+                self._sleep(wait)
+            try:
+                live = landed(clear)
+            except ApiError:
+                live = None
+            if live is not None:
+                return status, live
+        raise WriteUnclear(
+            f"{method} {path} answered {status} and a read does not show the change. "
+            f"Run the command again: it reads first and continues from there"
+        )

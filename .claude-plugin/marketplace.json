@@ -7,6 +7,12 @@
       "source": "./biot-integrator",
       "description": "BioT medical device cloud integration assistant — auth, API scaffolding, endpoint lookup, and error diagnosis for any client app",
       "version": "0.3.4"
+    },
+    {
+      "name": "biot-onboarding",
+      "source": "./biot-onboarding",
+      "description": "Self-paced BioT onboarding: describe your device, get a data model, apply it to your environment and send first data from a virtual device",
+      "version": "0.1.0"
     }
   ]
 }

@@ -1,0 +1,466 @@
+{
+  "schemaVersion": 1,
+  "name": "home-therapy",
+  "title": "Home therapy device",
+  "summary": "A patient treats themself at home as prescribed. The device reports each treatment, and the care team compares actual use with the prescription and adjusts the settings remotely.",
+  "fits": [
+    "A device that a patient uses at home on a schedule",
+    "Treatment that a clinician prescribes: how often, how long, how strong",
+    "Settings that change remotely between treatments"
+  ],
+  "entities": [
+    {
+      "key": "therapy_device",
+      "kind": "device",
+      "label": "Therapy Device",
+      "description": "The device a patient uses at home, with its remote settings.",
+      "attributes": [
+        {
+          "key": "lot_number",
+          "label": "Lot Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "battery_level",
+          "label": "Battery Level",
+          "type": "integer",
+          "role": "status",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        },
+        {
+          "key": "device_state",
+          "label": "Device State",
+          "type": "single_select",
+          "role": "status",
+          "phi": false,
+          "options": [
+            {
+              "key": "ready",
+              "label": "Ready"
+            },
+            {
+              "key": "treating",
+              "label": "Treating"
+            },
+            {
+              "key": "charging",
+              "label": "Charging"
+            },
+            {
+              "key": "fault",
+              "label": "Fault"
+            }
+          ]
+        },
+        {
+          "key": "treatment_hours",
+          "label": "Total Treatment Hours",
+          "type": "decimal",
+          "role": "status",
+          "phi": false,
+          "unit": "h"
+        },
+        {
+          "key": "firmware_version",
+          "label": "Firmware Version",
+          "type": "label",
+          "role": "status",
+          "phi": false
+        },
+        {
+          "key": "intensity_level",
+          "label": "Intensity Level",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "range": [
+            1,
+            10
+          ]
+        },
+        {
+          "key": "treatment_minutes",
+          "label": "Treatment Length",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "min",
+          "range": [
+            5,
+            60
+          ]
+        },
+        {
+          "key": "reminder_enabled",
+          "label": "Reminder Enabled",
+          "type": "boolean",
+          "role": "configuration",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "treatment",
+      "kind": "session",
+      "of": "therapy_device",
+      "label": "Treatment",
+      "description": "One treatment at home, with what was prescribed and what was done.",
+      "attributes": [
+        {
+          "key": "prescribed_minutes",
+          "label": "Prescribed Minutes",
+          "type": "integer",
+          "role": "summary",
+          "phi": false,
+          "unit": "min"
+        },
+        {
+          "key": "actual_minutes",
+          "label": "Actual Minutes",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "min"
+        },
+        {
+          "key": "average_intensity",
+          "label": "Average Intensity",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "mA"
+        },
+        {
+          "key": "highest_intensity",
+          "label": "Highest Intensity",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "mA"
+        },
+        {
+          "key": "ended_by",
+          "label": "Ended By",
+          "type": "single_select",
+          "role": "summary",
+          "phi": false,
+          "options": [
+            {
+              "key": "program",
+              "label": "Program"
+            },
+            {
+              "key": "patient",
+              "label": "Patient"
+            },
+            {
+              "key": "device",
+              "label": "Device"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "self_test",
+      "kind": "command",
+      "of": "therapy_device",
+      "label": "Self Test",
+      "description": "Asks the device to test itself and report the result.",
+      "attributes": [
+        {
+          "key": "test_scope",
+          "label": "Test Scope",
+          "type": "single_select",
+          "role": "configuration",
+          "phi": false,
+          "options": [
+            {
+              "key": "quick",
+              "label": "Quick"
+            },
+            {
+              "key": "full",
+              "label": "Full"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "device_fault",
+      "kind": "device-alert",
+      "of": "therapy_device",
+      "label": "Device Fault",
+      "description": "The device found a fault or cannot treat.",
+      "attributes": [
+        {
+          "key": "fault_code",
+          "label": "Fault Code",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "advice",
+          "label": "Advice",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "charge",
+              "label": "Charge"
+            },
+            {
+              "key": "restart",
+              "label": "Restart"
+            },
+            {
+              "key": "replace",
+              "label": "Replace"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "missed_treatment",
+      "kind": "patient-alert",
+      "label": "Missed Treatments",
+      "description": "The patient used the device less than prescribed.",
+      "attributes": [
+        {
+          "key": "missed_count",
+          "label": "Missed Treatments",
+          "type": "integer",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "week_start",
+          "label": "Week Start",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        }
+      ]
+    },
+    {
+      "key": "prescription",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Prescription",
+      "description": "How often, how long and how strong a patient is to be treated.",
+      "attributes": [
+        {
+          "key": "start_date",
+          "label": "Start Date",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "end_date",
+          "label": "End Date",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "treatments_per_week",
+          "label": "Treatments per Week",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "range": [
+            1,
+            21
+          ]
+        },
+        {
+          "key": "minutes",
+          "label": "Minutes per Treatment",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "unit": "min",
+          "range": [
+            5,
+            60
+          ]
+        },
+        {
+          "key": "level",
+          "label": "Intensity Level",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "range": [
+            1,
+            10
+          ]
+        },
+        {
+          "key": "state",
+          "label": "State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "active",
+              "label": "Active"
+            },
+            {
+              "key": "ended",
+              "label": "Ended"
+            }
+          ]
+        },
+        {
+          "key": "instructions",
+          "label": "Instructions",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "prescribed_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Prescriptions"
+        },
+        {
+          "key": "prescribed_device",
+          "label": "Therapy Device",
+          "to": "therapy_device",
+          "reverseLabel": "Prescriptions"
+        }
+      ]
+    },
+    {
+      "key": "patient",
+      "kind": "patient",
+      "label": "Patient",
+      "attributes": [
+        {
+          "key": "intensity",
+          "label": "Treatment Intensity",
+          "type": "decimal",
+          "role": "measurement",
+          "phi": false,
+          "unit": "mA",
+          "range": [
+            0,
+            40
+          ]
+        },
+        {
+          "key": "skin_contact",
+          "label": "Skin Contact",
+          "type": "integer",
+          "role": "measurement",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        }
+      ]
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "therapy_device",
+      "attributes": [
+        "_id",
+        "_patient",
+        "device_state",
+        "battery_level",
+        "treatment_hours",
+        "firmware_version"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "expand",
+      "entity": "therapy_device",
+      "attributes": [
+        "_id",
+        "_patient",
+        "lot_number",
+        "device_state",
+        "battery_level",
+        "treatment_hours",
+        "firmware_version",
+        "intensity_level",
+        "treatment_minutes",
+        "reminder_enabled"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "treatment",
+      "attributes": [
+        "_patient",
+        "_state",
+        "_startTime",
+        "prescribed_minutes",
+        "actual_minutes",
+        "ended_by"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "prescription",
+      "attributes": [
+        "prescribed_patient",
+        "treatments_per_week",
+        "minutes",
+        "level",
+        "state"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "therapy_device",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "device_state",
+        "treatment_hours",
+        "battery_level",
+        "firmware_version"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "Which share of the prescribed minutes was done in the last 30 days, per organization?",
+    "How many treatments did patients end before the program was finished, per week?",
+    "Which devices have the most treatment hours?"
+  ],
+  "samplePluginNeeds": [
+    "prescription.state.active",
+    "prescription.treatments_per_week",
+    "treatment",
+    "missed_treatment.missed_count",
+    "missed_treatment.week_start"
+  ]
+}

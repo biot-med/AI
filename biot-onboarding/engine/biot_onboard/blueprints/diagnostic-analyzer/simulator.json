@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "device": "analyzer",
+  "session": "analysis_run",
+  "patient": "records",
+  "sessionMinutes": 12,
+  "status": [
+    {
+      "key": "analyzer_state",
+      "value": "ready"
+    },
+    {
+      "key": "reagent_level",
+      "mean": 74,
+      "spread": 5
+    },
+    {
+      "key": "chamber_temperature",
+      "mean": 37,
+      "spread": 0.3
+    },
+    {
+      "key": "runs_since_control",
+      "value": 3
+    },
+    {
+      "key": "software_version",
+      "value": "1.8.0"
+    }
+  ],
+  "summary": [
+    {
+      "key": "samples_tested",
+      "value": 3
+    },
+    {
+      "key": "samples_failed",
+      "value": 0
+    },
+    {
+      "key": "run_minutes",
+      "mean": 11.4,
+      "spread": 0.5
+    }
+  ],
+  "records": [
+    {
+      "entity": "test_definition",
+      "once": true,
+      "values": [
+        {
+          "key": "test_code",
+          "value": "SYN-GLU"
+        },
+        {
+          "key": "result_unit",
+          "value": "mg/dL"
+        },
+        {
+          "key": "reference_low",
+          "value": 70
+        },
+        {
+          "key": "reference_high",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "entity": "control_event",
+      "values": [
+        {
+          "key": "control_level",
+          "value": "normal"
+        },
+        {
+          "key": "control_lot",
+          "value": "SYN-QC-01"
+        },
+        {
+          "key": "expected_value",
+          "value": 90
+        },
+        {
+          "key": "control_value",
+          "mean": 90,
+          "spread": 2
+        },
+        {
+          "key": "passed",
+          "value": true
+        },
+        {
+          "key": "performed_at",
+          "at": "start"
+        }
+      ]
+    },
+    {
+      "entity": "test_result",
+      "count": 3,
+      "values": [
+        {
+          "key": "sample_number",
+          "value": "synthetic"
+        },
+        {
+          "key": "result_value",
+          "mean": 86,
+          "spread": 10
+        },
+        {
+          "key": "result_flag",
+          "value": "normal"
+        },
+        {
+          "key": "result_state",
+          "value": "final"
+        },
+        {
+          "key": "measured_at",
+          "at": "end"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "control-failed",
+      "description": "The control value is far from the expected one, and the analyzer is blocked.",
+      "override": [
+        {
+          "key": "analyzer_state",
+          "value": "blocked"
+        },
+        {
+          "key": "passed",
+          "value": false
+        },
+        {
+          "key": "control_value",
+          "mean": 118,
+          "spread": 3
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "biot-onboarding",
+  "version": "0.1.0",
+  "description": "Self-paced BioT onboarding: describe your device, get a data model, apply it to your environment and send first data from a virtual device",
+  "author": { "name": "BioT" },
+  "keywords": ["biot", "medical-device", "onboarding", "data-model", "simulator"]
+}

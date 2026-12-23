@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plan",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "createdAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "apiUrl": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilities"
+    },
+    "model": {
+      "$ref": "neutral-model.json"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "permanent": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "patientTemplate": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "writes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "hash": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "createdAt",
+    "apiUrl",
+    "capabilities",
+    "model",
+    "actions",
+    "findings",
+    "permanent",
+    "patientTemplate",
+    "writes",
+    "hash"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "rule",
+        "level",
+        "where",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "biotVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "genericEntities": {
+          "enum": [
+            "v1",
+            "v3",
+            null
+          ]
+        },
+        "portalBuilder": {
+          "type": "boolean"
+        },
+        "analyticsDb": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "aiStudio": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "biotVersion",
+        "genericEntities",
+        "portalBuilder",
+        "analyticsDb",
+        "aiStudio"
+      ],
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "create_template",
+            "add_attributes",
+            "configure_view",
+            "manual_view",
+            "skip",
+            "conflict"
+          ]
+        },
+        "entityType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "object"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

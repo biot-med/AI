@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Neutral data model",
+  "description": "Entities, attributes and references in customer terms (OB-08). It holds no API body.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "naming": {
+      "$ref": "#/$defs/naming"
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entity"
+      },
+      "minItems": 1
+    },
+    "portalViews": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/portalView"
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "name",
+    "naming",
+    "entities"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 24
+    },
+    "naming": {
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*$",
+          "maxLength": 8,
+          "description": "Short customer prefix of every platform name."
+        },
+        "displayPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Start of every template display name, usually the company or product name."
+        }
+      },
+      "required": [
+        "prefix",
+        "displayPrefix"
+      ],
+      "additionalProperties": false
+    },
+    "attribute": {
+      "type": "object",
+      "description": "Lint checks label, type, role and phi, so that a missing one gets a clear message.",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "type": {
+          "enum": [
+            "label",
+            "paragraph",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "date_time",
+            "single_select",
+            "multi_select",
+            "file",
+            "image",
+            "waveform",
+            "name",
+            "email",
+            "phone",
+            "address"
+          ]
+        },
+        "role": {
+          "enum": [
+            "regular",
+            "status",
+            "configuration",
+            "measurement",
+            "summary"
+          ],
+          "description": "What the attribute is for. It becomes the platform category."
+        },
+        "phi": {
+          "type": "boolean",
+          "description": "Protected health information."
+        },
+        "identifiesPerson": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "unique": {
+          "type": "boolean"
+        },
+        "default": {},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "maxSizeMb": {
+          "type": "number",
+          "minimum": 1
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([a-z0-9]+|\\*|<none>)$"
+          }
+        },
+        "analysis": {
+          "type": "boolean",
+          "description": "Analysts who may not see personal data need this value."
+        },
+        "derivedFrom": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 24,
+          "description": "Key of the attribute of the same entity that this one is derived from."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact platform name, instead of the generated one."
+        },
+        "reuse": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of an existing Patient attribute to use instead of adding one."
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "reference": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Key of another entity, or patient, organization, device, organization-user, caregiver."
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "reverseLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact platform name, instead of the generated one."
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "entity": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "kind": {
+          "enum": [
+            "device",
+            "session",
+            "record",
+            "command",
+            "device-alert",
+            "patient-alert",
+            "patient",
+            "organization-user",
+            "caregiver"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "of": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 24,
+          "description": "Key of the device this session, command or alert belongs to."
+        },
+        "scope": {
+          "enum": [
+            "organization",
+            "global"
+          ]
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attribute"
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reference"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "portalView": {
+      "type": "object",
+      "properties": {
+        "portal": {
+          "enum": [
+            "organization",
+            "manufacturer"
+          ]
+        },
+        "view": {
+          "enum": [
+            "list",
+            "expand",
+            "preview"
+          ]
+        },
+        "entity": {
+          "$ref": "#/$defs/key"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "portal",
+        "view",
+        "entity",
+        "attributes"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

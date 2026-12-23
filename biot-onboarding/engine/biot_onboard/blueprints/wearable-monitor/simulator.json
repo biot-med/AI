@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "device": "sensor",
+  "session": "monitoring",
+  "sessionMinutes": 30,
+  "status": [
+    {
+      "key": "battery_level",
+      "start": 96,
+      "perHour": -2,
+      "everySeconds": 300
+    },
+    {
+      "key": "signal_quality",
+      "mean": 92,
+      "spread": 4,
+      "everySeconds": 300
+    },
+    {
+      "key": "wear_state",
+      "value": "worn",
+      "everySeconds": 300
+    },
+    {
+      "key": "firmware_version",
+      "value": "1.4.2"
+    },
+    {
+      "key": "app_version",
+      "value": "3.0.1"
+    }
+  ],
+  "measurements": [
+    {
+      "key": "heart_rate",
+      "mean": 72,
+      "spread": 6,
+      "everySeconds": 60
+    },
+    {
+      "key": "spo2",
+      "mean": 97.2,
+      "spread": 0.8,
+      "everySeconds": 60
+    },
+    {
+      "key": "skin_temperature",
+      "mean": 33.4,
+      "spread": 0.3,
+      "everySeconds": 60
+    }
+  ],
+  "summary": [
+    {
+      "key": "average_heart_rate",
+      "of": "heart_rate",
+      "function": "average"
+    },
+    {
+      "key": "lowest_spo2",
+      "of": "spo2",
+      "function": "lowest"
+    },
+    {
+      "key": "valid_data",
+      "mean": 96,
+      "spread": 2
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "high-heart-rate",
+      "description": "The heart rate stays above the limit.",
+      "override": [
+        {
+          "key": "heart_rate",
+          "mean": 138,
+          "spread": 5,
+          "everySeconds": 60
+        }
+      ]
+    },
+    {
+      "name": "low-battery",
+      "description": "The battery is almost empty.",
+      "override": [
+        {
+          "key": "battery_level",
+          "start": 14,
+          "perHour": -4,
+          "everySeconds": 300
+        }
+      ]
+    }
+  ],
+  "records": [
+    {
+      "entity": "review",
+      "values": [
+        {
+          "key": "outcome",
+          "value": "no_action"
+        },
+        {
+          "key": "comment",
+          "value": "Synthetic review of a virtual session"
+        },
+        {
+          "key": "reviewed_at",
+          "at": "end"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ready-made plugin of a blueprint",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 40
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "trigger": {
+      "$ref": "plugins.json#/$defs/trigger"
+    },
+    "timeout": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "memory": {
+      "type": "integer",
+      "minimum": 128
+    },
+    "example": {
+      "type": "object",
+      "description": "Artificial data for the practice run, with the keys of the blueprint. @now-2h and @day-30d are times.",
+      "properties": {
+        "event": {
+          "type": "object"
+        },
+        "entities": {
+          "type": "object"
+        },
+        "measurements": {
+          "type": "array"
+        },
+        "files": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "entities"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "key",
+    "title",
+    "purpose",
+    "trigger",
+    "example"
+  ],
+  "additionalProperties": false
+}

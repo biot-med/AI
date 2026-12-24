@@ -257,6 +257,8 @@ const WORDS = [
   [/Use --again for another one/, "You can send another one"],
   [/Next: run verify/, ""],
   [/ \[[a-z-]+\]$/, ""],
+  [/ ?(Next: plugin try|Next: write work).*/, ""],
+  [/Run plan and apply first/, "Apply the data model first"],
 ];
 const plain = (line) => WORDS.reduce((text, [from, to]) => text.replace(from, to), line);
 
@@ -264,7 +266,9 @@ const TITLES = {
   connect: "Connecting", plan: "Comparing with your environment", apply: "Applying the plan",
   verify: "Checking the milestones", organization: "Setting up the organization",
   preview: "Working out what will be sent", simulate: "Sending first data", handover: "Writing the documents",
-  extend: "Writing the plugin outline and queries", confirm: "Saving", mqtt: "Installing the MQTT library",
+  extend: "Writing the queries", confirm: "Saving", mqtt: "Installing the MQTT library",
+  "plugin-add": "Adding the plugin", "plugin-remove": "Taking it off the list", "plugin-look": "Checking the plugin", "plugin-check": "Looking in BioT",
+  "plugin-go": "Working in your environment", "plugin-seen": "Saving",
 };
 
 const DOING = { create_template: "creating", add_attributes: "adding fields to", configure_view: "setting", create_rule: "limiting" };
@@ -276,9 +280,13 @@ function doing(line) {
 
 // The progress, or the failure, of the actions that belong to this part of the page.
 function progress(...actions) {
+  return progressOf(null, ...actions);
+}
+
+function progressOf(plugin, ...actions) {
   return live("div", { class: "progress" }, () => {
     const { job } = app;
-    if (!job || !actions.includes(job.name)) return null;
+    if (!job || !actions.includes(job.name) || (job.about || null) !== plugin) return null;
     const lines = job.lines.map(plain).filter(Boolean);
     if (job.code === null) {
       const last = lines.filter((line) => /^\[\d+\/\d+\]/.test(line)).pop();
@@ -320,6 +328,7 @@ const STEPS = [
   { id: "launch", title: "Launch", draw: drawLaunch, done: () => app.profile && (visited("apply") || plannedOnce()), needs: () => !app.profile && "Describe your product first" },
   { id: "apply", title: "Review and apply", draw: drawApply, done: () => reached("M2") && app.state.plan?.current && !app.state.plan.actions.some((a) => a.kind === "conflict"), needs: () => (!app.profile && "Describe your product first") || (!reached("M1") && "Connect first") },
   { id: "data", title: "First data", draw: drawData, done: () => dataSent(), needs: () => !reached("M2") && "Apply the data model first" },
+  { id: "plugins", title: "Plugins", draw: drawPlugins, done: () => reached("M9") || visited("golive"), needs: () => (!app.profile && "Describe your product first") || (!modelApplied() && "Apply the data model first") },
   { id: "golive", title: "Extend and go live", draw: drawGoLive, done: () => reached("M12"), needs: () => !app.profile && "Describe your product first" },
 ];
 
@@ -1114,11 +1123,183 @@ function drawData() {
       h("h2", {}, "What arrived"),
       h("ul", { class: "milestones" }, results.map((m) => h("li", { class: m.reachedAt ? "on" : "" }, m.reachedAt ? icon("check") : h("span", { class: "dot" }), h("span", {}, m.title, m.detail && h("small", {}, m.detail))))),
       h("div", { class: "actions" }, button("Check again", () => run("verify")))),
+    foot(modelApplied() ? "plugins" : "golive"),
+  ];
+}
+
+// Step 7: plugins
+
+const DAYS = [["MON", "Monday"], ["TUE", "Tuesday"], ["WED", "Wednesday"], ["THU", "Thursday"], ["FRI", "Friday"], ["SAT", "Saturday"], ["SUN", "Sunday"]];
+const EVERY = [["hour", "Every hour"], ["day", "Every day"], ["week", "Every week"], ["month", "Every month, on the first day"]];
+const ONCE = { deploy: "Deploy it", replace: "Replace it", test: "Run the test", off: "Turn it off", on: "Turn it on" };
+const BEFORE = {
+  deploy: "This will be deployed to ", replace: "This replaces the plugin in ", test: "The test does this in ", off: "This changes ", on: "This changes ",
+};
+
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function pluginState(item) {
+  if (item.console === "gone") return "Not there any more. It was deleted in the Console";
+  if (item.console === "changed") return `Changed in the Console, ${item.enabled ? "on" : "off"}`;
+  if (item.pending) return "The last deployment is not complete. Deploy it again";
+  if (!item.version) return "Not deployed";
+  const seen = item.seenAt ? `seen to work on ${item.seenAt.slice(0, 10)}` : "not seen to work yet";
+  return `Version ${item.version}, ${item.enabled ? "on" : "off"}, ${seen}`;
+}
+
+// What the practice run said, for this plugin only.
+function practice(item) {
+  const { job } = app;
+  if (!job || job.name !== "plugin-try" || job.about !== item.key) return null;
+  if (job.code === null) return h("div", { class: "working", role: "status" }, h("p", {}, "Trying it with the artificial data…"), h("progress", {}));
+  const lines = job.lines.filter((line) => line !== "Nothing reached BioT");
+  const missing = lines.find((line) => line.startsWith("Still to be written"));
+  const kind = job.code === 0 ? "done" : missing ? "info" : "error";
+  const title = job.code === 0 ? "It works with the artificial data" : missing ? "Its code is not finished" : "It does not work yet";
+  return note(kind, title,
+    h("p", {}, missing ? `${missing}. Nothing reached BioT.` : "Nothing reached BioT."),
+    h("details", { open: job.code !== 0 && !missing }, h("summary", {}, "What it read and would write"), h("pre", {}, lines.join("\n"))));
+}
+
+function promptOf(item) {
+  const done = h("span", { class: "muted", role: "status" });
+  return h("details", { open: true },
+    h("summary", {}, "Let your AI coding tool write it"),
+    h("p", {}, "Give it this text. It works on the files in the folder above, and deploys nothing."),
+    h("pre", { class: "prompt", tabindex: "0", "aria-label": "Text for your AI coding tool" }, item.prompt),
+    h("div", { class: "actions" }, button("Copy the text", async () => {
+      try {
+        await navigator.clipboard.writeText(item.prompt);
+        done.textContent = "Copied";
+      } catch {
+        done.textContent = "The browser did not allow it. Select the text and copy it";
+      }
+    }), done));
+}
+
+function pluginPart(item, number) {
+  const { preview } = app.state.plugins;
+  const { key } = item;
+  const mine = preview?.key === key ? preview : null;
+  const look = (step) => () => run("plugin-look", { key, step });
+  const host = app.state.login.address ? new URL(app.state.login.address).host : "BioT";
+  const gone = item.console === "gone";
+  const foreign = item.console === "changed";
+  const known = item.version && !gone;
+  const on = known && item.enabled;
+  const due = !item.version || item.changed || item.pending || gone;
+  const tried = app.job?.name === "plugin-try" && app.job.about === key && app.job.code === 0;
+  const problem = h("div");
+  const saw = input(app.sticky[`saw-${key}`], (value) => { app.sticky[`saw-${key}`] = value; }, { required: true });
+  return part(number, item.title, item.seenAt && on && !foreign,
+    h("p", {}, item.purpose),
+    h("dl", { class: "facts" },
+      h("div", {}, h("dt", {}, "Runs"), h("dd", {}, capital(item.when))),
+      h("div", {}, h("dt", {}, "In BioT"), h("dd", {}, pluginState(item)))),
+    h("p", { class: "muted" }, "Its code is in ", h("code", {}, item.folder)),
+    item.problem && note("error", "It cannot be used as it is", h("p", {}, item.problem)),
+    foreign && note("info", "Somebody changed it in the Console", h("p", {}, "Go on with it there, or replace it with the files of this project. What was changed there is then lost, so copy it into your files first.")),
+    item.changed && !item.pending && !item.console && note("info", null, h("p", {}, "Your files or your data model changed since the last deployment.")),
+    item.finished === false && (item.ready
+      ? note("info", "One part is yours", h("p", {}, "Everything around the algorithm is ready. Put your algorithm into the function ", h("code", {}, "analyze"), " in ", h("code", {}, "algorithm.py"), "."))
+      : promptOf(item)),
+    practice(item),
+    mine
+      ? h("section", { class: "panel" },
+        h("p", {}, BEFORE[mine.step], h("strong", {}, host), ":"),
+        h("ul", { class: "sends" }, mine.lines.map((line) => h("li", {}, line))),
+        (mine.step === "deploy" || mine.step === "replace") && h("p", { class: "muted" }, "Validate the plugin as part of your product before you use it with real patients."),
+        h("div", { class: "actions" },
+          button(ONCE[mine.step], () => run("plugin-go", { key, preview: mine.id, confirmed: true }), { kind: "primary", disabled: app.state.readOnly }),
+          button("Not now", () => { app.state.plugins.preview = null; draw({ keep: true }); })))
+      : h("div", { class: "actions" },
+        button("Try it here", () => run("plugin-try", { key }), { kind: due && !tried ? "primary" : "secondary" }),
+        foreign && item.finished && button("Replace it", look("replace")),
+        due && !foreign && item.finished && button(known ? "Deploy the changes" : gone ? "Deploy it again" : "Deploy", look("deploy"), { kind: tried ? "primary" : "secondary" }),
+        on && item.ready && !item.pending && !foreign && button("Test it in BioT", look("test"), { kind: item.seenAt || due ? "secondary" : "primary" }),
+        known && button(item.enabled ? "Turn it off" : "Turn it on", look(item.enabled ? "off" : "on")),
+        item.version && button("Look in BioT again", () => run("plugin-check", { key }), { kind: "quiet" }),
+        (!known || item.pending) && button("Take it off the list", () => run("plugin-remove", { key }), { kind: "quiet" })),
+    app.state.readOnly && mine && h("p", {}, "This wizard was started read-only, so it changes nothing in BioT."),
+    !item.ready && on && !foreign && !item.seenAt && !mine && h("form", { class: "confirm", onsubmit: (event) => { event.preventDefault(); run("plugin-seen", { key, note: saw.value }, { place: problem }); } },
+      h("div", {}, h("p", {}, "Start it with data of your own, and look at the result in the portal."),
+        h("div", { class: "confirm-row" }, field("What did you see it do?", saw), h("button", { type: "submit", class: "button secondary" }, "It works")), problem)),
+    progressOf(key, "plugin-look", "plugin-check", "plugin-go", "plugin-seen", "plugin-remove"));
+}
+
+function ownPluginForm() {
+  const { parts } = app.state.plugins;
+  const draft = app.sticky.plugin || (app.sticky.plugin = { name: "", does: "", starts: "data", entity: "", created: true, changed: false, measured: false, every: "day", at: "05:00", weekday: "MON" });
+  const chosen = () => parts.find((p) => p.key === draft.entity);
+  const problem = h("div");
+  const set = (name, whole) => (value) => { draft[name] = value; if (whole) draw({ keep: true }); };
+  const submit = async (event) => {
+    event.preventDefault();
+    const when = {};
+    if (draft.starts === "data") {
+      const words = ["created", "changed", ...(chosen()?.measured ? ["measured"] : [])].filter((word) => draft[word]);
+      if (!words.length) { problem.replaceChildren(note("error", null, h("p", {}, "Choose at least one moment when it runs."))); return; }
+      when.on = `${draft.entity}:${words.join(",")}`;
+    } else {
+      Object.assign(when, { every: draft.every, at: draft.every === "hour" ? `00:${draft.at.slice(3)}` : draft.at });
+      if (draft.every === "week") when.weekday = draft.weekday;
+    }
+    await run("plugin-add", { name: draft.name, does: draft.does, ...when }, { place: problem });
+    if (app.job?.name === "plugin-add" && app.job.code === 0) {
+      app.sticky.plugin = null;
+      app.sticky.addPlugin = false;
+      draw({ keep: true });
+    }
+  };
+  const radio = (value, text) => h("label", { class: "tick" },
+    h("input", { type: "radio", name: "starts", checked: draft.starts === value, onchange: () => set("starts", true)(value) }), h("span", {}, text));
+  return h("form", { class: "form", onsubmit: submit },
+    h("h2", {}, "Your own plugin"),
+    h("div", { class: "grid" },
+      field("Name", input(draft.name, set("name"), { required: true, maxlength: 100 }), { hint: "For example: Weekly summary." }),
+      field("What it does, in one sentence", area(draft.does, set("does"), { required: true, maxlength: 500, rows: 2 }), { wide: true })),
+    h("fieldset", { class: "choices" }, h("legend", {}, "When does it run?"),
+      h("div", { class: "ticks" }, radio("data", "When data changes"), radio("time", "At set times"))),
+    draft.starts === "data"
+      ? h("div", { class: "grid" },
+        field("Which data", select(draft.entity, [["", "Choose"], ...parts.map((p) => [p.key, p.label])], set("entity", true), { required: true })),
+        h("div", { class: "ticks" },
+          tick("It is created", draft.created, set("created")),
+          tick("It is changed", draft.changed, set("changed")),
+          chosen()?.measured && tick("A measurement is stored", draft.measured, set("measured"))))
+      : h("div", { class: "grid" },
+        field("How often", select(draft.every, EVERY, set("every", true))),
+        draft.every === "week" && field("Day", select(draft.weekday, DAYS, set("weekday"))),
+        field(draft.every === "hour" ? "Minute of the hour" : "Time, in UTC", draft.every === "hour"
+          ? input(Number(draft.at.slice(3)), (value) => { draft.at = `${draft.at.slice(0, 3)}${String(value).padStart(2, "0")}`; }, { type: "number", min: 0, max: 59, required: true, class: "short" })
+          : input(draft.at, set("at"), { type: "time", required: true, class: "short" }))),
+    problem,
+    h("div", { class: "actions" }, h("button", { type: "submit", class: "button primary" }, "Prepare its files"),
+      button("Cancel", () => { app.sticky.addPlugin = false; draw({ keep: true }); })));
+}
+
+function drawPlugins() {
+  const found = app.state.plugins;
+  const top = heading("Plugins", "A plugin is your own code that BioT runs for you: when data changes, or at set times. This step is optional. You can go on without one and come back later.");
+  if (!found) return [top, note("error", "The data model has errors", h("p", {}, "Correct them in “Data model” first.")), foot("golive")];
+  const { items, ready } = found;
+  return [
+    top,
+    app.state.readOnly && note("info", null, h("p", {}, "This wizard was started read-only. You can add plugins and try them on this computer, but nothing is deployed.")),
+    ready && h("section", { class: "panel" },
+      h("h2", {}, `Ready-made: ${ready.title}`),
+      h("p", {}, ready.purpose, ` It runs ${ready.when}.`),
+      ready.missing.length
+        ? h("p", { class: "muted" }, "It does not fit your data model, because these parts are missing or have another type: ", ready.missing.join(", "), ". You can add an own plugin.")
+        : h("div", { class: "actions" }, button("Add this plugin", () => run("plugin-add", { ready: true }), { kind: "primary" }))),
+    items.map((item, index) => pluginPart(item, index + 1)),
+    app.sticky.addPlugin ? ownPluginForm() : h("div", { class: "actions" }, button("Add your own plugin", () => { app.sticky.addPlugin = true; draw({ keep: true }); })),
+    progress("plugin-add"),
     foot("golive"),
   ];
 }
 
-// Step 7: extend and go live
+// Step 8: extend and go live
 
 const DOCUMENTS = {
   "solution-document.md": "Solution document",
@@ -1167,9 +1348,9 @@ function drawGoLive() {
       progress("handover"),
       documentList("handover")),
     h("section", { class: "form" },
-      h("h2", {}, "A first plugin and first queries"),
-      h("p", {}, "An outline for a plugin and queries for a dashboard, with the names of your model. Nothing is deployed."),
-      h("div", { class: "actions" }, button(documents.extend.length ? "Write them again" : "Write the outline", () => run("extend"))),
+      h("h2", {}, "First queries for a dashboard"),
+      h("p", {}, "Queries and questions with the names of your model. Nothing is deployed."),
+      h("div", { class: "actions" }, button(documents.extend.length ? "Write them again" : "Write the queries", () => run("extend"))),
       progress("extend"),
       documentList("extend")),
     h("section", { class: "form" },

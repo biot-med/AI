@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "key": "missed_treatments",
+  "title": "Missed treatments",
+  "purpose": "Compares each active prescription with the treatments of the last full week, and raises an alert when the patient fell behind.",
+  "trigger": {
+    "every": "day",
+    "hour": 5,
+    "minute": 0
+  },
+  "timeout": 300,
+  "example": {
+    "entities": {
+      "prescription": [
+        {
+          "_id": "prescription-1",
+          "state": "active",
+          "start_date": "@day-30d",
+          "treatments_per_week": 5,
+          "prescribed_patient": {
+            "id": "patient-1"
+          }
+        }
+      ],
+      "treatment": [],
+      "missed_treatment": []
+    }
+  }
+}

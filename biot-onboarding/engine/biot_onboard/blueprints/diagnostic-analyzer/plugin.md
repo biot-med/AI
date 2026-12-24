@@ -1,20 +1,20 @@
-# Sample plugin: stop results after a failed control
+# Ready-made plugin: stop results after a failed control
 
 Marks an analyzer that failed its quality control, so that nobody trusts results from it by accident.
 
 | Item | Value |
 |---|---|
-| Hook | NOTIFICATION, generic entity created, limited to the Quality Control Event template |
-| Runtime | Python 3.12, standard library only |
-| Reads | The Quality Control Event, and the preliminary Test Results of the same analyzer |
-| Writes | One Analyzer Alert, and the flag Invalid on the preliminary results since the last passed control |
+| Runs | After a Quality Control Event is created |
+| Code | Python 3.12, standard library only |
+| Reads | The Quality Control Events and the preliminary Test Results of the same analyzer |
+| Writes | One Analyzer Alert, and the flag Invalid on the preliminary results around the failed control |
 
-Steps:
+What it does:
 
-1. Return at once unless the message is about a Quality Control Event that did not pass.
-2. Search for an active Analyzer Alert of this analyzer with the cause Control Failed. Create one when there is none.
-3. Find the last control of this analyzer that passed.
-4. Search the preliminary Test Results of this analyzer since that time, page by page.
-5. Set their flag to Invalid. Never change a final result. A person has to correct it.
+1. Return unless the event is about a Quality Control Event that did not pass.
+2. Create an Analyzer Alert with the cause Control Failed, unless there is one that is open or was raised after this control.
+3. Find the last control of this analyzer that passed before, and the first one that passed after.
+4. Set the flag of the preliminary Test Results between the two to Invalid. A result without a time is marked too.
+5. Never change a final result. A person has to correct it.
 
-Sign in as the service user that BioT gives the plugin. Never store a password in the plugin.
+It is a sample. Validate it as part of your product before you use it. Sign in is part of `biot.py`: it uses the service user that BioT gives the plugin. Never store a password in the plugin.

@@ -14,7 +14,8 @@ From an empty BioT environment to a working data model and first data, at your o
 | `/biot-onboarding:apply` | Creates the data model after your confirmation |
 | `/biot-onboarding:simulate` | Sends first data: status, a session and measurements of a virtual device, or the records of one artificial run |
 | `/biot-onboarding:verify` | Checks the milestones. Changes nothing |
-| `/biot-onboarding:extend` | A sample plugin outline, starter queries and starter questions |
+| `/biot-onboarding:plugin` | Adds a plugin, ready-made or your own, tries it on your computer, and deploys and tests it after your confirmation |
+| `/biot-onboarding:extend` | Starter queries and starter questions |
 | `/biot-onboarding:handover` | Solution document draft, ERD, review request, promotion steps, checklist |
 | `/biot-onboarding:status` | The milestones and the next action |
 

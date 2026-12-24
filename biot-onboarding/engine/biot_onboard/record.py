@@ -13,6 +13,7 @@ FILES = {
     "plan": "plan.json",
     "deployment-record": "deployment-record.json",
     "milestones": "state.json",
+    "plugins": "plugins.json",
 }
 
 

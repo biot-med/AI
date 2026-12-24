@@ -19,7 +19,7 @@ on its own; the skills are what Claude follows when you ask it to do the work.
   `endpoint-run`, `endpoint-sample`, `integrate`, `service`.
 - [biot-onboarding](biot-onboarding/) — self-paced onboarding: describe your
   device, patient app or algorithm, get a data model, apply it to your
-  environment and send artificial first data. Start with
+  environment, send artificial first data and add plugins. Start with
   `/biot-onboarding:wizard` in the browser, or `/biot-onboarding:start` in the chat.
 
 Plugins install through the repo's marketplace manifest

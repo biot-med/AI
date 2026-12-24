@@ -402,6 +402,8 @@
   "samplePluginNeeds": [
     "app_session",
     "care_plan.plan_state.active",
+    "care_plan.start_date",
+    "care_plan.planned_patient",
     "inactivity_alert.days_inactive",
     "inactivity_alert.last_used_on"
   ]

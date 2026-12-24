@@ -6,7 +6,7 @@ Reads only the project folder. Sends nothing (OB-28). People finish and approve 
 import json
 from datetime import datetime, timezone
 
-from biot_onboard import access, blueprint, verify
+from biot_onboard import access, blueprint, plugins, verify
 from biot_onboard import model as m
 from biot_onboard.lint import permanent_choices
 from biot_onboard.plan import keep_names
@@ -99,6 +99,7 @@ class Handover:
         self.is_app = self.has_device and kind == "app"
         runs_in = profile["product"].get("runsIn", "undecided")
         self.is_algorithm = kind == "algorithm" or runs_in != "undecided"
+        self.plugins = (documents.get("plugins") or {"plugins": []})["plugins"]
         self.date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         self.flags = complexity_flags(profile)
 
@@ -233,6 +234,7 @@ class Handover:
             bullets(self._components()),
             "## 8. Flows and functionality",
             *self._flows(),
+            *self._plugins(),
             "## 9. Templates (ERD)",
             "The diagram shows the entities and how they refer to each other. Every attribute is "
             "listed in [data-model.md](data-model.md). It is the customer's responsibility to "
@@ -635,6 +637,22 @@ class Handover:
             ("Timeline", plans.get("timeline", OPEN)),
         ]
 
+    def _plugins(self):
+        """The customer's own logic in BioT, so that the review and the promotion do not miss it."""
+        if not self.plugins:
+            return []
+        written = (self.record or {"objects": []})["objects"]
+        deployed = {o["name"]: o for o in written if o["kind"] == "plugin"}
+        rows = []
+        for item in self.plugins:
+            name = f"{self.profile['naming']['prefix']}_{item['key']}"
+            state = _plugin_state(deployed.get(name))
+            runs = plugins.when(item["trigger"], self.model)
+            if item["trigger"].get("entity", "patient") not in {"patient", *self.entities}:
+                runs = "Its record is not in the data model any more"
+            rows.append((item["title"], item["purpose"], runs, state))
+        return ["### Plugins", table(("Plugin", "What it does", "Runs", "Development"), rows)]
+
     def _plan_lines(self, plan):
         if not plan:
             return "There is no plan yet. Run `plan` to compare the model with your environment."
@@ -701,6 +719,7 @@ class Handover:
             "takes its data with it.",
             "```bash\ncd envs/staging\nterraform plan\n```",
             "```bash\nterraform apply\n```",
+            *self._promote_plugins(),
             "## 5. Check",
             bullets(
                 [
@@ -713,6 +732,16 @@ class Handover:
             ),
         ]
         return "\n\n".join(parts) + "\n"
+
+    def _promote_plugins(self):
+        if not self.plugins:
+            return []
+        folders = ", ".join(f"`plugins/{item['key']}`" for item in self.plugins)
+        return [
+            f"This does not take your plugins along. Their code is in {folders}. Test each one in "
+            "the next environment, and turn it on in production only after your own validation. "
+            f"See {link('plugin-configurations')}.",
+        ]
 
     def go_live(self):
         has_patients = bool(self.of_kind("patient"))
@@ -799,6 +828,20 @@ class Handover:
             (" ", "The provisioning of many devices is tested"),
         ]
         return "Devices", items
+
+
+def _plugin_state(entry):
+    if not entry:
+        return "Not deployed yet"
+    about = entry["plugin"]
+    if about.get("console") == "gone":
+        return "Deleted in the Console"
+    if about.get("console") == "changed":
+        return "Changed in the Console, so it is not the code in this project"
+    if entry["state"] != "verified":
+        return "The last deployment is not complete"
+    seen = "seen to work" if about.get("seenAt") else "not seen to work yet"
+    return f"Version {about['version']}, {seen}" if about["enabled"] else "Turned off"
 
 
 def _plain(text):

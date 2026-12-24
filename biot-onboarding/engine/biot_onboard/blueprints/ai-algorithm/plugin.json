@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "key": "run_algorithm",
+  "title": "Hand an analysis to the algorithm",
+  "purpose": "Starts your algorithm when an analysis is created, and stores what it finds.",
+  "trigger": {
+    "entity": "analysis",
+    "actions": [
+      "create"
+    ]
+  },
+  "timeout": 900,
+  "memory": 1024,
+  "example": {
+    "event": {
+      "entity": "analysis",
+      "action": "create",
+      "data": {
+        "_id": "analysis-1"
+      }
+    },
+    "entities": {
+      "analysis": [
+        {
+          "_id": "analysis-1",
+          "_ownerOrganization": {
+            "id": "organization-1"
+          },
+          "analysis_state": "waiting",
+          "input_file": {
+            "id": "file-1"
+          },
+          "used_version": {
+            "id": "version-1"
+          }
+        }
+      ],
+      "algorithm_version": [
+        {
+          "_id": "version-1",
+          "version_number": "1.0.0"
+        }
+      ],
+      "analysis_result": []
+    },
+    "files": {
+      "file-1": "artificial content"
+    }
+  }
+}

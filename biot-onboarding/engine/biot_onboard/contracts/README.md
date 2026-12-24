@@ -11,3 +11,5 @@ JSON Schemas of every document the engine reads or writes. `biot_onboard/schema.
 | `deployment-record.json` | What was created, with ids and read-back results |
 | `milestones.json` | Local state: detected capabilities and milestone times |
 | `simulator-profile.json` | What the virtual device sends |
+| `plugins.json` | The plugins of a project: name, purpose and when they run |
+| `ready-plugin.json` | The ready-made plugin of a blueprint, with artificial data to try it |

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "key": "count_consumables",
+  "title": "Count down the consumables",
+  "purpose": "Lowers the uses left of a handpiece after each treatment, and raises an alert when it is used up.",
+  "trigger": {
+    "entity": "procedure",
+    "actions": [
+      "update"
+    ]
+  },
+  "example": {
+    "event": {
+      "entity": "procedure",
+      "action": "update",
+      "data": {
+        "_id": "treatment-1"
+      }
+    },
+    "entities": {
+      "procedure": [
+        {
+          "_id": "treatment-1",
+          "_state": "DONE",
+          "_device": {
+            "id": "system-1"
+          },
+          "_startTime": "@now-2h",
+          "_summary": {
+            "completed": true
+          }
+        }
+      ],
+      "consumable": [
+        {
+          "_id": "handpiece-1",
+          "part_type": "handpiece",
+          "uses_when_new": 1,
+          "uses_left": 1,
+          "fitted_at": "@now-5d",
+          "used_in": {
+            "id": "system-1"
+          }
+        }
+      ]
+    }
+  }
+}

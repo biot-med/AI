@@ -523,8 +523,14 @@
   ],
   "samplePluginNeeds": [
     "control_event.passed",
+    "control_event.control_value",
+    "control_event.performed_at",
+    "control_event.controlled_analyzer",
     "test_result.result_flag.invalid",
     "test_result.result_state.preliminary",
-    "analyzer_alert.cause.control_failed"
+    "test_result.measured_at",
+    "test_result.source_analyzer",
+    "analyzer_alert.cause.control_failed",
+    "analyzer_alert.measured_value"
   ]
 }

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "key": "vital_sign_alert",
+  "title": "Vital sign alert",
+  "purpose": "Raises an alert when a heart rate or an oxygen value crosses the limit that is set on the sensor.",
+  "trigger": {
+    "entity": "patient",
+    "actions": [
+      "saveMeasurement",
+      "saveMeasurementBulk"
+    ]
+  },
+  "example": {
+    "event": {
+      "entity": "patient",
+      "action": "saveMeasurement",
+      "data": {
+        "metadata": {
+          "timestamp": "@now-2h",
+          "deviceId": "device-1",
+          "patientId": "patient-1",
+          "sessionId": "session-1"
+        }
+      }
+    },
+    "entities": {
+      "sensor": [
+        {
+          "_id": "device-1",
+          "_configuration": {
+            "heart_rate_high": 120,
+            "spo2_low": 90
+          }
+        }
+      ]
+    },
+    "measurements": [
+      {
+        "timestamp": "@now-2h",
+        "sourceEntityId": "device-1",
+        "patientId": "patient-1",
+        "heart_rate": 141,
+        "spo2": 96
+      }
+    ]
+  }
+}

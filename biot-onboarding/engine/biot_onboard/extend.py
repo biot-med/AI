@@ -1,5 +1,5 @@
-"""The next steps after first data: the blueprint's sample plugin and its starter queries, with the
-names of this project. Offline. Deploys nothing and runs no query."""
+"""The next steps after first data: the starter queries, and the text about the ready-made
+plugin, with the names of this project. Offline. Deploys nothing and runs no query."""
 
 import re
 
@@ -23,7 +23,7 @@ def has(model, part):
     entity = next((e for e in model["entities"] if e["key"] == key), None)
     if not entity or not member:
         return bool(entity)
-    attribute = next((a for a in entity.get("attributes", []) if a["key"] == member), None)
+    attribute = next((a for a in m.members(entity) if a["key"] == member), None)
     if not attribute or not option:
         return bool(attribute)
     return option in {o["key"] for o in attribute.get("options", [])}
@@ -84,17 +84,10 @@ def _in_your_words(text, blueprint, model):
     return re.sub(pattern, lambda match: labels[match[0]], text)
 
 
-def sample_plugin(blueprint, model):
-    """(the plugin's description with the names it works with, the parts it misses)."""
+def plugin_text(blueprint, model):
+    """What the ready-made plugin does, with the customer's words and the names it works with."""
     path = data_dir("blueprints") / blueprint["name"] / "plugin.md"
-    missing = [part for part in blueprint["samplePluginNeeds"] if not has(model, part)]
-    if missing:
-        text = (
-            "# Your first plugin\n\nThe sample plugin of this blueprint does not fit, because your "
-            f"model has no {', '.join(missing)}. Describe your own plugin with the names below."
-        )
-    else:
-        text = _in_your_words(path.read_text(encoding="utf-8").rstrip(), blueprint, model)
+    text = _in_your_words(path.read_text(encoding="utf-8").rstrip(), blueprint, model)
     names = m.names(model)
     lines = ["## Names in your environment", "", "| Part | Field | Name |", "|---|---|---|"]
     for entity in model["entities"]:
@@ -106,7 +99,7 @@ def sample_plugin(blueprint, model):
             lines.append(
                 f"| {entity['label']} | {label} | `{names[entity['key'], member['key']]}` |"
             )
-    return text + "\n\n" + "\n".join(lines) + "\n", missing
+    return text + "\n\n" + "\n".join(lines) + "\n"
 
 
 def files(blueprint, model, record=None):
@@ -115,11 +108,8 @@ def files(blueprint, model, record=None):
     sql, left_out = queries(blueprint["name"], model, tables)
     # Query n answers question n.
     asked = [q for n, q in enumerate(blueprint["starterQuestions"]) if n not in left_out]
-    plugin, missing = sample_plugin(blueprint, model)
-    skipped = [*left_out.values(), *(["The sample plugin"] if missing else [])]
     questions = "".join(f"- {question}\n" for question in asked)
     return {
-        "sample-plugin.md": plugin,
         "starter-queries.sql": sql,
         "starter-questions.md": f"# Questions to ask your data\n\n{questions}",
-    }, skipped
+    }, list(left_out.values())

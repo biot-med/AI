@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "key": "inactive_patients",
+  "title": "Patients who stopped using the app",
+  "purpose": "Raises an alert for a patient with an active care plan who did not use the app for three days.",
+  "trigger": {
+    "every": "day",
+    "hour": 5,
+    "minute": 0
+  },
+  "timeout": 300,
+  "example": {
+    "entities": {
+      "care_plan": [
+        {
+          "_id": "plan-1",
+          "plan_state": "active",
+          "start_date": "@day-30d",
+          "planned_patient": {
+            "id": "patient-1"
+          }
+        }
+      ],
+      "app_session": [
+        {
+          "_id": "session-1",
+          "_patient": {
+            "id": "patient-1"
+          },
+          "_state": "DONE",
+          "_startTime": "@now-6d"
+        }
+      ],
+      "inactivity_alert": []
+    }
+  }
+}

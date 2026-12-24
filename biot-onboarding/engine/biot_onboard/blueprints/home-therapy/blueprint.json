@@ -473,7 +473,9 @@
   ],
   "samplePluginNeeds": [
     "prescription.state.active",
+    "prescription.start_date",
     "prescription.treatments_per_week",
+    "prescription.prescribed_patient",
     "treatment",
     "missed_treatment.missed_count",
     "missed_treatment.week_start"

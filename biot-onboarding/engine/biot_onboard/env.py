@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
@@ -168,6 +169,26 @@ def search_path(path, **request):
     return f"{path}?searchRequest={urllib.parse.quote(json.dumps(request))}"
 
 
+class Form:
+    """A body of a file and its description, as BioT takes the code of a plugin."""
+
+    def __init__(self, config, code=None, name="plugin.zip"):
+        self.boundary = uuid.uuid4().hex
+        parts = [("config", None, "application/json", json.dumps(config).encode())]
+        if code is not None:
+            parts.append(("code", name, "application/zip", code))
+        self.data = b""
+        for field, file, kind, content in parts:
+            about = f'form-data; name="{field}"' + (f'; filename="{file}"' if file else "")
+            head = f"--{self.boundary}\r\nContent-Disposition: {about}\r\nContent-Type: {kind}\r\n"
+            self.data += head.encode() + b"\r\n" + content + b"\r\n"
+        self.data += f"--{self.boundary}--\r\n".encode()
+
+    @property
+    def kind(self):
+        return f"multipart/form-data; boundary={self.boundary}"
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect would carry the token to another address, so it counts as an answer."""
 
@@ -196,7 +217,9 @@ class Environment:
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         data = None
-        if body is not None:
+        if isinstance(body, Form):
+            data, headers["Content-Type"] = body.data, body.kind
+        elif body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
@@ -325,6 +348,22 @@ class Environment:
                 raise ApiError("GET", path, status, answer)
             self._sleep(wait)
         raise BiotError(f"BioT stored the file but does not show it now ({status}). Run again")
+
+    def call_plugin(self, address):
+        """Start a plugin through its public address. The token stays out of the call."""
+        parts = urllib.parse.urlparse(address or "")
+        local = parts.hostname in ("localhost", "127.0.0.1") and self.url.startswith("http://")
+        if parts.scheme != "https" and not local:
+            raise BiotError("BioT gave no protected address for the plugin, so it is not called")
+        headers = {"User-Agent": USER_AGENT, "Content-Type": "application/json"}
+        request = urllib.request.Request(address, data=b"{}", headers=headers, method="POST")
+        try:
+            with self._opener.open(request, timeout=TIMEOUT) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+        except (OSError, http.client.HTTPException):
+            return 0
 
     # Reads
 

@@ -64,6 +64,14 @@
         {
           "key": "uses_left",
           "value": 180
+        },
+        {
+          "key": "uses_when_new",
+          "value": 180
+        },
+        {
+          "key": "fitted_at",
+          "at": "start"
         }
       ]
     },

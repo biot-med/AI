@@ -92,6 +92,13 @@ TEMPLATE_READ_ONLY_KEYS = {
 
 
 MAX_NAME = 36  # of a template or an attribute
+# Without it, an open alert with one reason could keep back an alert with another reason.
+SEVERAL_OPEN = {
+    "name": "_allowMultipleOpenAlerts",
+    "displayName": "Allow Multiple Open Alerts",
+    "phi": False,
+    "value": True,
+}
 
 
 def digest(value):
@@ -231,6 +238,8 @@ def translate(model, capabilities=None):
             }
         if entity["kind"] == "patient-alert":
             body["parentTemplateId"] = {"$template": PATIENT_TEMPLATE}
+        if entity["kind"] in ("device-alert", "patient-alert"):
+            body["templateAttributes"] = [{**SEVERAL_OPEN}]
         items.append({**item, "name": name, "body": body})
     return items
 
@@ -462,7 +471,22 @@ def template_differences(body, live):
                 missing.append(wanted)
             else:
                 permanent.append(f"built-in {wanted['name']} is missing")
+    if one_alert_at_a_time(live):
+        cosmetic.append(ONE_ALERT)
     return missing, permanent, cosmetic
+
+
+ONE_ALERT = (
+    "it allows one open alert at a time, so BioT may keep back a second alert with another reason. "
+    "To change that, turn on “Allow Multiple Open Alerts” of the template in the Console"
+)
+
+
+def one_alert_at_a_time(template):
+    return any(
+        a["name"] == SEVERAL_OPEN["name"] and a.get("value") is False
+        for a in template.get("templateAttributes") or []
+    )
 
 
 def _refuse_unknown(where, value, known):

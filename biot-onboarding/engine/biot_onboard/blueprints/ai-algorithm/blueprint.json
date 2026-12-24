@@ -403,7 +403,14 @@
     "analysis.analysis_state.waiting",
     "analysis.analysis_state.done",
     "analysis.analysis_state.failed",
+    "analysis.failure_reason",
+    "analysis.completed_at",
+    "analysis.used_version",
+    "algorithm_version.version_number",
     "analysis_result.finding",
-    "analysis_result.confidence"
+    "analysis_result.confidence",
+    "analysis_result.explanation",
+    "analysis_result.found_at",
+    "analysis_result.source_analysis"
   ]
 }

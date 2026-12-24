@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "implant-study",
+  "product": "device",
   "title": "Implant with an external programmer",
   "summary": "An implant is read and set with an external programmer during visits of a clinical study. Study data uses a subject code, apart from the data that identifies the patient.",
   "fits": [
@@ -50,8 +51,7 @@
           "label": "Protocol Number",
           "type": "label",
           "role": "regular",
-          "phi": false,
-          "unique": true
+          "phi": false
         },
         {
           "key": "phase",

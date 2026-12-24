@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "device": "app_installation",
+  "session": "app_session",
+  "sessionMinutes": 15,
+  "status": [],
+  "measurements": [
+    {
+      "key": "movement_rate",
+      "mean": 96,
+      "spread": 10,
+      "everySeconds": 60
+    },
+    {
+      "key": "effort",
+      "mean": 5,
+      "spread": 1,
+      "everySeconds": 300
+    }
+  ],
+  "summary": [
+    {
+      "key": "active_minutes",
+      "value": 15
+    },
+    {
+      "key": "average_movement",
+      "of": "movement_rate",
+      "function": "average"
+    },
+    {
+      "key": "finished",
+      "value": true
+    }
+  ],
+  "records": [
+    {
+      "entity": "care_plan",
+      "once": true,
+      "values": [
+        {
+          "key": "sessions_per_week",
+          "value": 5
+        },
+        {
+          "key": "start_date",
+          "at": "start"
+        },
+        {
+          "key": "plan_state",
+          "value": "active"
+        },
+        {
+          "key": "instructions",
+          "value": "Synthetic plan of a virtual patient"
+        }
+      ]
+    },
+    {
+      "entity": "questionnaire_answer",
+      "name": "answer",
+      "values": [
+        {
+          "key": "questionnaire",
+          "value": "well_being"
+        },
+        {
+          "key": "total_score",
+          "mean": 72,
+          "spread": 6
+        },
+        {
+          "key": "free_text",
+          "value": "Synthetic answer of a virtual patient"
+        },
+        {
+          "key": "answered_at",
+          "at": "end"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "stopped-early",
+      "description": "The patient stops the session after five minutes.",
+      "override": [
+        {
+          "key": "active_minutes",
+          "value": 5
+        },
+        {
+          "key": "finished",
+          "value": false
+        }
+      ]
+    },
+    {
+      "name": "low-score",
+      "description": "The questionnaire shows that the patient feels worse.",
+      "override": [
+        {
+          "key": "total_score",
+          "mean": 28,
+          "spread": 4
+        }
+      ]
+    }
+  ]
+}

@@ -53,6 +53,15 @@ export const COLUMNS = [
   ["records", "Records"],
 ];
 
+// Software that only analyses data has no device. BioT then has no sessions for it either.
+export const hasDevice = (profile) => (profile.devices || []).length > 0;
+
+// The status goes over MQTT, and a file is never sent as a status.
+export const sendsStatus = (profile) => (profile.devices || []).some((device) =>
+  (device.attributes || []).some((field) => field.role === "status" && !isFile(field)));
+
+export const columns = (profile) => COLUMNS.filter(([name]) => hasDevice(profile) || !["devices", "sessions"].includes(name));
+
 // Every entity of a written-out profile, with the place where it is stored.
 // `item` is the profile's own object, so a change to it is a change to the profile.
 export function entities(profile) {
@@ -135,7 +144,7 @@ function renameConcept(item, label, others) {
 export function addField(profile, entity) {
   const roles = KINDS[entity.kind].roles;
   const lists = fieldLists(profile, entity);
-  const measured = entity.kind === "patient";
+  const measured = entity.kind === "patient" && hasDevice(profile);
   const field = {
     key: slug("new field", fields(profile, entity).map((other) => other.key)),
     label: "New field",
@@ -144,7 +153,7 @@ export function addField(profile, entity) {
     phi: false,
   };
   fresh.add(field);
-  lists[lists.length - 1].push(field);
+  (measured ? lists[lists.length - 1] : lists[0]).push(field);
   return field;
 }
 

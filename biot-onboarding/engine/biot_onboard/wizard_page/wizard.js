@@ -199,6 +199,7 @@ async function save() {
 async function saveProfile(profile) {
   const seen = await call("/api/profile", profile, { "X-Wizard-Version": app.state.version });
   app.state.version = seen.version;
+  app.state.milestones = seen.milestones;
   app.state.preview = null;
   if (app.state.plan) app.state.plan.current = false;
   return seen;
@@ -305,8 +306,10 @@ function progress(...actions) {
 const reached = (id) => Boolean(app.state.milestones.find((m) => m.id === id)?.reachedAt);
 const visited = (id) => Boolean(sessionStorage.getItem(`${STEP}-${id}`));
 const plannedOnce = () => Boolean(app.state.plan);
-// A model without measurements reaches M7 without any data, so M6 has to be there too.
-const dataSent = () => reached("M6") && reached("M7");
+const needed = () => app.state.milestones.filter((m) => m.needed);
+const dataSent = () => needed().filter((m) => ["M6", "M7"].includes(m.id)).every((m) => m.reachedAt);
+// device, app or algorithm: what the starting point is made for. The model says whether BioT has a device.
+const productOf = (name) => app.blueprints.find((b) => b.name === name)?.product || "device";
 const modelApplied = () => app.state.objects.some((o) => o.kind === "template");
 const errors = () => (app.seen?.findings || []).filter((f) => f.level === "error");
 
@@ -324,7 +327,7 @@ const stepOf = (id) => STEPS.find((step) => step.id === id);
 
 function drawRail() {
   if (!app.state) return;
-  const count = app.state.milestones.filter((m) => m.reachedAt).length;
+  const count = needed().filter((m) => m.reachedAt).length;
   rail.replaceChildren(
     h("ol", {}, STEPS.map((step, index) => {
       const locked = step.needs?.() || false;
@@ -335,7 +338,7 @@ function drawRail() {
           h("span", { class: done ? "mark done" : "mark" }, done ? icon("check") : locked ? icon("lock") : String(index + 1)),
           h("span", {}, step.title, done && h("span", { class: "hidden" }, ", done"), locked && h("small", {}, locked))));
     })),
-    h("p", { class: "rail-foot" }, `${count} of ${app.state.milestones.length} milestones reached`));
+    h("p", { class: "rail-foot" }, `${count} of ${needed().length} milestones reached`));
   const list = rail.querySelector("ol");
   const current = rail.querySelector("[aria-current]");
   if (current) list.scrollLeft = current.offsetLeft - 16;
@@ -484,11 +487,20 @@ function dropProduct() {
   app.sticky.productChanged = false;
 }
 
+const PRODUCTS = [
+  ["device", "A physical device", "It measures, treats or tests, and its data goes to BioT. An algorithm that works on this data belongs here too."],
+  ["app", "An app that patients use", "Exercises, readings or questionnaires on a phone, without hardware of your own."],
+  ["algorithm", "An algorithm that analyses data", "Software reads an image, a signal or a report and gives a result."],
+];
+const RUNS = [["undecided", "Not decided"], ["own-cloud", "In our own cloud"], ["plugin", "In a BioT plugin"]];
+
 function drawProduct() {
   const profile = app.profile;
   const fixed = app.state.objects.some((o) => o.kind === "template");
   const draft = app.sticky.product || (app.sticky.product = {
+    kind: profile ? productOf(profile.blueprint) : "",
     blueprint: profile?.blueprint || "",
+    runsIn: profile?.product.runsIn || "undecided",
     name: profile?.product.name || "",
     purpose: profile?.product.purpose || "",
     careSetting: profile?.product.careSetting || "",
@@ -500,7 +512,7 @@ function drawProduct() {
     patients: profile ? profile.people.patients : true,
     ownPrefix: Boolean(profile),
   });
-  if (fixed) Object.assign(draft, { blueprint: profile.blueprint, ...profile.naming });
+  if (fixed) Object.assign(draft, { kind: productOf(profile.blueprint), blueprint: profile.blueprint, ...profile.naming });
   const touch = () => { app.sticky.productChanged = true; };
   const set = (name) => (value) => { draft[name] = value; touch(); refresh(); };
   const prefix = input(draft.prefix, (value) => { touch(); draft.prefix = value; draft.ownPrefix = true; refresh(); }, { maxlength: 8, disabled: fixed, class: "short code" });
@@ -514,10 +526,13 @@ function drawProduct() {
     refresh();
   };
   const switched = () => profile && draft.blueprint !== profile.blueprint;
+  const starts = app.blueprints.filter((b) => b.product === draft.kind);
+  const start = (b) => { touch(); draft.blueprint = b?.name || ""; if (b) draft.patients = b.name === profile?.blueprint ? profile.people.patients : b.patients; };
   const usual = () => app.blueprints.find((b) => b.name === draft.blueprint)?.patients;
 
   const submit = async () => {
     const missing = [
+      [!draft.kind, "Choose what your product is"],
       [!draft.blueprint, "Choose the starting point that is closest to your product"],
       [!draft.name.trim(), "Give your product a name"],
       [!draft.purpose.trim(), "Say in a sentence what your product does"],
@@ -529,6 +544,8 @@ function drawProduct() {
     put(product, "careSetting", draft.careSetting.trim());
     put(product, "stage", draft.stage);
     put(product, "markets", list(draft.markets));
+    // A device product can have the answer from the interview. This page does not ask it there.
+    if (draft.kind === "algorithm" || (profile?.product.runsIn && !switched())) put(product, "runsIn", draft.runsIn);
     let next = profile && !switched() ? structuredClone(profile) : { schemaVersion: 1, blueprint: draft.blueprint };
     if (switched()) {
       for (const name of ["organizations", "addOns", "integrations", "plans", "assumptions", "openQuestions"]) put(next, name, profile[name]);
@@ -549,11 +566,22 @@ function drawProduct() {
   };
 
   return [
-    heading("Describe your product", "Pick the closest starting point. It brings a complete data model that you adapt in the next step."),
+    heading("Describe your product", "Your answers pick a starting point. It brings a complete data model that you adapt in the next step."),
     h("fieldset", { class: "choices", disabled: fixed },
+      h("legend", {}, "What is your product?"),
+      PRODUCTS.map(([kind, title, text]) => h("label", { class: "choice" },
+        h("input", { type: "radio", name: "product", value: kind, checked: kind === draft.kind, onchange: () => {
+          draft.kind = kind;
+          const of = app.blueprints.filter((b) => b.product === kind);
+          start(of.find((b) => b.name === profile?.blueprint) || (of.length === 1 ? of[0] : null));
+          draw({ keep: true });
+        } }),
+        h("span", {}, h("strong", {}, title), h("span", { class: "choice-text" }, text))))),
+    starts.length === 1 && h("p", { class: "brings" }, h("strong", {}, "Your starting point: "), starts[0].summary),
+    starts.length > 1 && h("fieldset", { class: "choices", disabled: fixed },
       h("legend", {}, "Which one is closest?"),
-      app.blueprints.map((b) => h("label", { class: "choice" },
-        h("input", { type: "radio", name: "blueprint", value: b.name, checked: b.name === draft.blueprint, onchange: () => { touch(); draft.blueprint = b.name; draft.patients = b.patients; draw({ keep: true }); } }),
+      starts.map((b) => h("label", { class: "choice" },
+        h("input", { type: "radio", name: "blueprint", value: b.name, checked: b.name === draft.blueprint, onchange: () => { start(b); draw({ keep: true }); } }),
         h("span", {}, h("strong", {}, b.title), h("span", { class: "choice-text" }, b.summary), h("span", { class: "choice-fits" }, `Fits: ${b.fits.map((fit, i) => (i ? fit[0].toLowerCase() + fit.slice(1) : fit)).join("; ")}.`))))),
     live("div", {}, () => switched() && note("warning", "Your data model starts again", h("p", {}, "Another starting point replaces the changes you made to the data model."))),
     h("section", { class: "form" },
@@ -561,8 +589,9 @@ function drawProduct() {
       h("div", { class: "grid" },
         field("Product name", input(draft.name, named)),
         field("Stage", select(draft.stage, [["", "Not decided"], ["development", "In development"], ["study", "In a clinical study"], ["commercial", "On the market"]], set("stage"))),
+        draft.kind === "algorithm" && field("Where does the algorithm run?", select(draft.runsIn, RUNS, set("runsIn")), { hint: "It goes into the documents for the review with BioT." }),
         field("What does it do, and for whom?", area(draft.purpose, set("purpose"), { rows: 2 }), { wide: true }),
-        field("Where is it used?", input(draft.careSetting, set("careSetting"), { placeholder: "At home, in a clinic" })),
+        field("Where is it used?", input(draft.careSetting, set("careSetting"), { placeholder: draft.kind === "algorithm" ? "In a hospital, in a laboratory" : "At home, in a clinic" })),
         field("Markets", input(draft.markets, set("markets"), { placeholder: "US, EU" }), { hint: "Separate them with commas." })),
       tick("BioT stores patients for this product", draft.patients, set("patients"),
         { hint: "Clear this if you keep the identity of people out of BioT. Measurements, patient alerts and records that only make sense with a patient then leave the model.", disabled: fixed }),
@@ -599,11 +628,14 @@ function remember(text) {
 
 function drawModel() {
   const all = M.entities(app.profile);
-  const chosen = all.find((e) => e.item.key === app.selected) || all.find((e) => e.kind === "device") || all[0];
+  const chosen = all.find((e) => e.item.key === app.selected) || all.find((e) => e.kind === "device") || all.find((e) => e.kind === "record") || all[0];
   app.selected = chosen?.item.key;
   return [
     heading("Shape your data model", "Each box is something BioT stores. Choose one to see and change its fields. The lines show what belongs together."),
     modelMap(all),
+    !M.hasDevice(app.profile) && h("p", { class: "map-note" }, "This product has no device, so there are no sessions or measurements over time. ",
+      h("button", { type: "button", class: "link", onclick: () => addEntity("device") }, "Add a device type"), " if you need them."),
+    M.hasDevice(app.profile) && productOf(app.profile.blueprint) === "app" && h("p", { class: "map-note" }, "BioT stores each installation of your app as a device. Its sessions and readings belong to it."),
     chosen && entityEditor(chosen),
     findingsPanel(),
     foot("launch", { work: async () => {
@@ -621,16 +653,18 @@ function choose(key) {
   document.querySelector(`[data-node="${key}"]`)?.focus({ preventScroll: true });
 }
 
+function addEntity(kind) {
+  const entity = M.addEntity(app.profile, kind);
+  app.selected = entity.item.key;
+  changed();
+  draw({ keep: true });
+  const name = document.getElementById("entity-name");
+  name.focus();
+  name.select();
+}
+
 function modelMap(all) {
-  const add = (kind) => {
-    const entity = M.addEntity(app.profile, kind);
-    app.selected = entity.item.key;
-    changed();
-    draw({ keep: true });
-    const name = document.getElementById("entity-name");
-    name.focus();
-    name.select();
-  };
+  const columns = M.columns(app.profile);
   const canAdd = (kind) => {
     const { add: word, ofDevice, needsPatients } = M.KINDS[kind];
     return word && !(ofDevice && !(app.profile.devices || []).length) && !(needsPatients && !app.profile.people.patients);
@@ -639,8 +673,8 @@ function modelMap(all) {
   lines.setAttribute("class", "map-lines");
   lines.setAttribute("aria-hidden", "true");
   const map = h("div", { class: "map" }, lines,
-    M.COLUMNS.map(([name, title]) => h("section", { class: "map-column", "aria-label": title },
-      h("h2", {}, title),
+    columns.map(([name, title]) => h("section", { class: "map-column", "aria-label": title },
+      h("h2", {}, name === "devices" && productOf(app.profile.blueprint) === "app" ? "App" : title),
       all.filter((e) => M.KINDS[e.kind].column === name).map((entity) => {
         const count = M.fields(app.profile, entity);
         const personal = count.filter((f) => f.phi).length;
@@ -650,9 +684,9 @@ function modelMap(all) {
           h("small", {}, entity.kind === "command" ? "Command, " : "", `${count.length} ${count.length === 1 ? "field" : "fields"}`, personal > 0 && `, ${personal} personal`));
       }),
       Object.keys(M.KINDS).filter((kind) => M.KINDS[kind].column === name && canAdd(kind)).map((kind) =>
-        h("button", { type: "button", class: "add", onclick: () => add(kind) }, icon("plus"), M.KINDS[kind].add)))));
+        h("button", { type: "button", class: "add", onclick: () => addEntity(kind) }, icon("plus"), M.KINDS[kind].add)))));
   const parts = all.map((e) => ({ key: e.item.key, of: e.of, references: e.item.references || app.seen?.entities.find((s) => s.key === e.item.key)?.references }));
-  const column = Object.fromEntries(all.map((e) => [e.item.key, M.COLUMNS.findIndex(([name]) => name === M.KINDS[e.kind].column)]));
+  const column = Object.fromEntries(all.map((e) => [e.item.key, columns.findIndex(([name]) => name === M.KINDS[e.kind].column)]));
   // A line to the next column runs between them. A longer one has a lane of its own above the
   // boxes, so that no line passes behind a box it has nothing to do with.
   const drawn = M.links(parts).filter(([from, to]) => from !== to);
@@ -730,7 +764,7 @@ function entityEditor(entity) {
         wrapped.querySelector("label").setAttribute("for", "entity-name");
         return wrapped;
       })(),
-      kind === "device" && field("How does it reach the cloud?", select(item.connection || "undecided", [["undecided", "Not decided"], ["mqtt", "Directly, with MQTT"], ["gateway-app", "Through a phone app or gateway"], ["file-upload", "With file upload"]], (value) => { item.connection = value; changed(); })),
+      kind === "device" && field("How does it reach the cloud?", select(item.connection || "undecided", [["undecided", "Not decided"], ["mqtt", "Directly, with MQTT"], ["gateway-app", "Through a phone app or gateway"], ["file-upload", "With file upload"], ["api", "It calls the BioT API itself"]], (value) => { item.connection = value; changed(); })),
       shape.ofDevice && devices.length > 1 && field("Belongs to", select(entity.of, devices, (value) => { M.moveToDevice(app.profile, entity, value); changed(); draw({ keep: true }); })),
       kind === "record" && field("Who sees these records?", select(item.scope || "organization", [["organization", "Each organization keeps its own"], ["global", "All organizations share one list"]], (value) => { item.scope = value; changed(); }), { hint: "This cannot change after you apply." }),
       field("What is it?", input(item.description, (value) => { put(item, "description", value.trim()); changed(); }), { wide: true, hint: "One sentence for the solution document." })),
@@ -784,12 +818,12 @@ function fieldTable(entity) {
         h("th", { scope: "col" }, h("span", { class: "hidden" }, "Remove")))),
       h("tbody", {}, all.map(line)))) : h("p", { class: "muted" }, "No fields yet. BioT adds an ID, the owner and the dates by itself."),
     h("button", { type: "button", class: "add", onclick: () => {
-      M.addField(app.profile, entity);
+      const added = M.addField(app.profile, entity);
       redraw();
       const names = document.querySelectorAll(".fields input[aria-label='Field name']");
-      const last = names[names.length - 1];
-      last.focus();
-      last.select();
+      const name = names[M.fields(app.profile, entity).indexOf(added)];
+      name.focus();
+      name.select();
     } }, icon("plus"), "Add a field"),
   ];
 }
@@ -874,7 +908,7 @@ function drawLaunch() {
       h("div", { class: "ticks" },
         tick("Dashboards (Analytics DB)", addOns.analyticsDb, (value) => { addOns.analyticsDb = value; changed(); }),
         tick("Questions in plain words (AI Studio)", addOns.aiStudio, (value) => { addOns.aiStudio = value; changed(); }),
-        tick("Firmware updates over the air", addOns.fota, (value) => { addOns.fota = value; changed(); })),
+        (addOns.fota || (M.hasDevice(profile) && productOf(profile.blueprint) !== "app")) && tick("Firmware updates over the air", addOns.fota, (value) => { addOns.fota = value; changed(); })),
       field("Systems to connect at launch", input((profile.integrations || []).join(", "), top("integrations", list), { placeholder: "Hospital record system" }), { hint: "Separate them with commas." })),
     h("section", { class: "form" },
       h("h2", {}, "Time and place"),
@@ -969,11 +1003,11 @@ function drawApply() {
   return [...top,
     applied
       ? note("done", reached("M2") ? "Your data model is in the environment" : "Nothing is left to change", h("p", {}, "Every template, field and view of your model is there."), h("div", { class: "actions" }, compare(), !reached("M2") && button("Check the result", () => run("verify"), { kind: "primary" })))
-      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched || kinds("skip").length ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
+      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched || kinds("skip").some((a) => a.target !== "patient") ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
     later.length > 0 && note("error", "This cannot change any more", h("p", {}, "It is in the environment already, and BioT keeps the type, purpose, personal data mark, limits and choices of a field for good. Set it back in “Data model”, or add a new field in its place.")),
     foreign.length > 0 && note("error", "Something with the same name is in the way", h("p", {}, "This project did not create it, so the wizard does not touch it. ", app.state.objects.some((o) => o.kind === "template") ? "Change the name of your field, or ask the owner of the environment." : "Choose another prefix in “Your product”, or ask the owner of the environment.")),
     wrong.length > 0 && note("error", "The data model has errors", findingList(wrong)),
-    unsure.length > 0 && note("warning", "Worth a second look before you apply", findingList(unsure)),
+    unsure.length > 0 && note("warning", applied ? "Worth a second look" : "Worth a second look before you apply", findingList(unsure)),
     actionGroup("What does not fit", null, conflicts),
     actionGroup("New templates", null, kinds("create_template")),
     actionGroup("Added to your templates", null, joined),
@@ -1033,34 +1067,42 @@ function drawData() {
   const { login, objects, preview } = app.state;
   const organization = objects.find((o) => o.kind === "organization" && o.state === "verified");
   const sent = dataSent();
-  const measured = (app.profile.measurements || []).length > 0;
+  const device = M.hasDevice(app.profile);
+  const isApp = device && productOf(app.profile.blueprint) === "app";
+  const measured = device && (app.profile.measurements || []).length > 0;
+  const who = isApp ? "virtual app" : "virtual device";
   const { patients } = app.profile.people;
   const again = sent;
   const ready = organization && login.organization && !app.sticky.otherSiteLogin;
   const wait = (text) => h("p", { class: "muted" }, text);
-  const results = app.state.milestones.filter((m) => ["M3", "M4", "M5", "M6", "M7"].includes(m.id));
+  const results = needed().filter((m) => ["M3", "M4", "M5", "M6", "M7"].includes(m.id));
   return [
-    heading("Send first data", `A virtual device plays your product: it registers, reports its status, and sends a session${measured ? " with measurements" : ""}. No hardware is needed.`),
+    heading("Send first data", device
+      ? `A ${who} plays your product: it registers, ${M.sendsStatus(app.profile) ? "reports its status, " : ""}and sends a session${measured ? " with measurements" : ""}. ${isApp ? "Your own app is not needed yet." : "No hardware is needed."}`
+      : "The wizard plays your software once. It stores artificial records, such as an input and its result. Your own software is not needed yet."),
     app.state.readOnly && note("info", null, h("p", {}, "This wizard was started read-only. You can look at this step, but nothing is created or sent.")),
     part(1, "An organization for the test", organization,
       organization ? h("p", {}, h("strong", {}, organization.name), " is ready.") : organizationForm(),
       progress("organization")),
     part(2, "The administrator's login", ready,
-      ready ? [h("p", {}, patients ? "It is saved. The virtual device's patient is created with it." : "It is saved."), h("div", { class: "actions" }, button("Use another login", () => { app.sticky.otherSiteLogin = true; draw({ keep: true }); }))]
+      ready ? [h("p", {}, patients ? "It is saved. The artificial patient is created with it." : "It is saved."), h("div", { class: "actions" }, button("Use another login", () => { app.sticky.otherSiteLogin = true; draw({ keep: true }); }))]
         : organization ? [h("p", {}, `Open the invitation email, set a password, and enter both here.${patients ? " A manufacturer login may not create patients." : ""}`), loginForm("organization", { action: "Save the login", after: async () => { await load(); draw(); } })]
           : wait("This comes after the organization.")),
-    part(3, "The virtual device", sent,
+    part(3, device ? `The ${who}` : "An artificial run", sent,
       !ready ? wait("This comes after the login.")
-        : !app.state.mqtt ? [
+        : M.sendsStatus(app.profile) && !app.state.mqtt ? [
           h("p", {}, "Status messages use MQTT, which needs one small library, paho-mqtt. It is installed from the Python package index into ", h("code", {}, "~/.biot/python"), " and changes nothing else."),
           h("div", { class: "actions" }, button("Install it", () => run("mqtt", { confirmed: true }), { kind: "primary" }))]
           : [
-            sent && !preview && note("done", "First data is in your environment", h("p", {}, `Open the Organization Portal with the administrator's login to see the device${measured ? ", its session and the charts" : " and its session"}.`)),
+            sent && !preview && note("done", "First data is in your environment", h("p", {}, device
+              ? `Open the Organization Portal with the administrator's login to see the ${isApp ? "app installation" : "device"}${measured ? ", its session and the charts" : " and its session"}.`
+              : "Open the Organization Portal with the administrator's login to see the records.")),
             preview
               ? [h("p", {}, "This will be sent to ", h("strong", {}, new URL(login.address).host), ":"), h("ul", { class: "sends" }, preview.lines.map((line) => h("li", {}, line))),
                 measured && h("p", { class: "muted" }, "Stored measurements cannot be deleted. They belong only to the artificial patient."),
+                preview.lines.some((line) => line.includes("artificial file")) && h("p", { class: "muted" }, "A stored file cannot be deleted. It holds only artificial content."),
                 h("div", { class: "actions" }, button("Send first data", () => run("simulate", { confirmed: true, preview: preview.id }), { kind: "primary" }))]
-              : h("div", { class: "actions" }, button(sent ? "Prepare another session" : "Show what will be sent", () => run("preview", { again }), { kind: sent ? "secondary" : "primary" }))],
+              : h("div", { class: "actions" }, button(sent ? `Prepare another ${device ? "session" : "run"}` : "Show what will be sent", () => run("preview", { again }), { kind: sent ? "secondary" : "primary" }))],
       progress("preview", "simulate", "mqtt", "verify")),
     h("section", { class: "results" },
       h("h2", {}, "What arrived"),
@@ -1080,6 +1122,10 @@ const DOCUMENTS = {
   "promotion.md": "From development to production",
   "go-live-checklist.md": "Go-live checklist",
   "deployment-record.json": "Record of what was created",
+};
+const OWN_DATA = {
+  app: ["Your own app has sent data", "Which version was it?"],
+  records: ["Your own software has stored a result", "Which version was it?"],
 };
 const CONFIRM = {
   M9: ["A plugin runs in your environment", "What did you see it do?"],
@@ -1123,7 +1169,8 @@ function drawGoLive() {
     h("section", { class: "form" },
       h("h2", {}, "What only you can confirm"),
       milestones.map((m) => {
-        const [title, question] = CONFIRM[m.id];
+        const own = !M.hasDevice(app.profile) ? OWN_DATA.records : OWN_DATA[productOf(app.profile.blueprint)];
+        const [title, question] = (m.id === "M11" && own) || CONFIRM[m.id];
         if (m.reachedAt) return h("div", { class: "confirm on" }, icon("check"), h("p", {}, title, h("small", {}, `${m.reachedAt.slice(0, 10)}. ${m.detail}`)));
         const problem = h("div");
         const answer = input(app.sticky[m.id], (value) => { app.sticky[m.id] = value; }, { required: true });

@@ -294,26 +294,28 @@ class Wizard:
             "readOnly": self.read_only,
             "plan": self._plan(),
             "objects": [{k: o[k] for k in ("kind", "name", "state")} for o in record["objects"]],
-            "milestones": [
-                {
-                    "id": name,
-                    "title": title,
-                    "next": verify.NEXT_ACTION[name],
-                    "byUser": name in verify.CONFIRMED_BY_USER,
-                    **state["milestones"].get(name, {}),
-                }
-                for name, title in verify.TITLES.items()
-            ],
+            "milestones": self._milestones(),
             "mqtt": mqtt.available(),
             "documents": self._documents(),
             "job": self.job.shown() if self.job else None,
         }
 
+    def _milestones(self):
+        reached = cli.reached(self.store)
+        return [
+            {
+                **item,
+                "byUser": item["id"] in verify.CONFIRMED_BY_USER,
+                **reached.get(item["id"], {}),
+            }
+            for item in cli.milestones(self.store)
+        ]
+
     def blueprints(self):
         chosen = [blueprint.load(name) for name in blueprint.available()]
         return [
             {
-                **{k: b[k] for k in ("name", "title", "summary", "fits")},
+                **{k: b[k] for k in ("name", "product", "title", "summary", "fits")},
                 "patients": any(entity["kind"] == "patient" for entity in b["entities"]),
             }
             for b in chosen
@@ -369,7 +371,8 @@ class Wizard:
                         "starting point and its names cannot change any more",
                     )
             self.store.save("solution-profile", profile)
-        return {**seen, "version": version_of(profile)}
+            # They depend on the model: a product without a device needs fewer of them.
+            return {**seen, "version": version_of(profile), "milestones": self._milestones()}
 
     def login(self, answers):
         with self._lock:

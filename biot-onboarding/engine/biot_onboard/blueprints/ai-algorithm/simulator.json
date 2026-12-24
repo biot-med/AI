@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "patient": "records",
+  "sessionMinutes": 2,
+  "records": [
+    {
+      "entity": "algorithm_version",
+      "name": "algo-version",
+      "once": true,
+      "values": [
+        {
+          "key": "version_number",
+          "value": "1.0.0-synthetic"
+        },
+        {
+          "key": "version_state",
+          "value": "in_test"
+        },
+        {
+          "key": "released_on",
+          "at": "start"
+        },
+        {
+          "key": "change_summary",
+          "value": "First synthetic version"
+        }
+      ]
+    },
+    {
+      "entity": "analysis",
+      "values": [
+        {
+          "key": "input_file",
+          "file": true
+        },
+        {
+          "key": "input_quality",
+          "value": "good"
+        },
+        {
+          "key": "analysis_state",
+          "value": "done"
+        },
+        {
+          "key": "requested_at",
+          "at": "start"
+        },
+        {
+          "key": "completed_at",
+          "at": "end"
+        }
+      ]
+    },
+    {
+      "entity": "analysis_result",
+      "name": "analysis-result",
+      "values": [
+        {
+          "key": "finding",
+          "value": "not_detected"
+        },
+        {
+          "key": "confidence",
+          "mean": 92,
+          "spread": 4
+        },
+        {
+          "key": "explanation",
+          "value": "Synthetic result of a virtual analysis"
+        },
+        {
+          "key": "found_at",
+          "at": "end"
+        }
+      ]
+    },
+    {
+      "entity": "clinician_review",
+      "name": "clinician-review",
+      "values": [
+        {
+          "key": "decision",
+          "value": "agree"
+        },
+        {
+          "key": "final_finding",
+          "value": "not_detected"
+        },
+        {
+          "key": "review_comment",
+          "value": "Synthetic review of a virtual analysis"
+        },
+        {
+          "key": "reviewed_at",
+          "at": "end"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "finding-detected",
+      "description": "The algorithm detects the finding, and the clinician agrees.",
+      "override": [
+        {
+          "key": "finding",
+          "value": "detected"
+        },
+        {
+          "key": "final_finding",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "name": "clinician-disagrees",
+      "description": "The algorithm detects a finding with low confidence, and the clinician does not agree.",
+      "override": [
+        {
+          "key": "finding",
+          "value": "detected"
+        },
+        {
+          "key": "confidence",
+          "mean": 56,
+          "spread": 4
+        },
+        {
+          "key": "decision",
+          "value": "disagree"
+        }
+      ]
+    }
+  ]
+}

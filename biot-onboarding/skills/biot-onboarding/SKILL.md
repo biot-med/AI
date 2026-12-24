@@ -1,6 +1,6 @@
 ---
 name: biot-onboarding
-description: Guides a BioT customer from an empty environment to a working data model and first device data. Use when the user wants to start with BioT, set up a BioT environment, design a BioT data model or templates, simulate a device, or prepare a BioT solution document.
+description: Guides a BioT customer from an empty environment to a working data model and first data, for a device, an app or an algorithm. Use when the user wants to start with BioT, set up a BioT environment, design a BioT data model or templates, simulate a device, set up software or an AI algorithm (SaMD), or prepare a BioT solution document.
 ---
 
 # BioT onboarding
@@ -36,7 +36,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/engine/run.py" <command>
 | `plan` | The difference between the model and the environment | No |
 | `apply` | The planned changes | With `--apply` |
 | `organization` | An organization with its administrator, or `--adopt` for an existing one | With `--apply` |
-| `simulate` | First data from a virtual device | With `--apply` |
+| `simulate` | First data from a virtual device, or from one artificial run of an algorithm | With `--apply` |
 | `verify` | Which milestones are reached | No |
 | `confirm <milestone>` | A milestone that only the user can see | No |
 | `extend` | Sample plugin outline, queries, questions, offline | No |

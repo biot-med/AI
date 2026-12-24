@@ -57,11 +57,13 @@ class Store:
     def state(self):
         return self.load("milestones") or {"schemaVersion": 1, "milestones": {}}
 
-    def reach(self, milestone, detail, by="check"):
-        """Keep the first time a milestone was reached."""
+    def reach(self, milestone, detail, by="check", data=None, again=False):
+        """Keep the first time a milestone was reached. `again`: what is there no longer counts."""
         state = self.state()
-        if milestone not in state["milestones"]:
+        if again or milestone not in state["milestones"]:
             entry = {"reachedAt": now(), "by": by, "detail": detail}
+            if data:
+                entry["data"] = data
             state["milestones"][milestone] = entry
             self.save("milestones", state)
 

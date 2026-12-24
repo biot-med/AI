@@ -4,10 +4,13 @@ The interview may drop an attribute, rename an option or add a measurement. The 
 sends what the model has, with plain synthetic values for what the blueprint does not know.
 """
 
+from biot_onboard import model as m
 from biot_onboard.schema import check
+from biot_virtual_device import samples
 
 NUMBERS = ("integer", "decimal")
 TEXTS = ("label", "paragraph")
+FILES = ("file", "image")
 SELECTS = ("single_select", "multi_select")
 GROUPS = (("status", "status"), ("measurements", "measurement"), ("summary", "summary"))
 RECORD_TARGETS = ("device", "patient", "organization")  # what the virtual device can point to
@@ -32,6 +35,8 @@ def _suits(signal, attribute):
         return not text and any(k in signal for k in ("value", "mean", "start", "of"))
     if kind in ("date", "date_time"):
         return "at" in signal
+    if kind in FILES:
+        return bool(signal.get("file") and samples.extension(attribute))
     if "value" not in signal:
         return False
     if kind in SELECTS:
@@ -83,9 +88,33 @@ def _pair(simulator, model):
     sessions = [e for e in model["entities"] if e["kind"] == "session"]
     if not sessions:
         raise SimulatorError("the model has no session, so there is no first data to send")
-    wanted = [e for e in sessions if e["key"] == simulator["session"]]
+    wanted = [e for e in sessions if e["key"] == simulator.get("session")]
     session = (wanted or sessions)[0]
     return session["of"], session["key"]
+
+
+def _made_up_file(attribute):
+    if attribute["type"] in FILES and samples.extension(attribute):
+        return {"key": attribute["key"], "file": True}
+    return None
+
+
+def _record_values(record, entity):
+    """What the blueprint sends and the model takes, and the files that the record must have."""
+    attributes = _attributes(entity)
+    values = [
+        signal
+        for signal in record["values"]
+        if signal["key"] in attributes and _suits(signal, attributes[signal["key"]])
+    ]
+    there = {signal["key"] for signal in values}
+    missing = [a for key, a in attributes.items() if a.get("required") and key not in there]
+    return values + [signal for a in missing if (signal := _made_up_file(a))]
+
+
+def _can_link(entity, targets):
+    references = entity.get("references", [])
+    return all(r["to"] in targets for r in references if r.get("required"))
 
 
 def _records(simulator, entities, device, session, patient):
@@ -97,22 +126,80 @@ def _records(simulator, entities, device, session, patient):
         entity = entities.get(record["entity"])
         if not entity or entity["kind"] != "record":
             continue
-        references = entity.get("references", [])
-        if any(r.get("required") and r["to"] not in targets for r in references):
+        if not _can_link(entity, targets):
             continue  # it needs an entity that the virtual device does not create
-        attributes = _attributes(entity)
-        values = [
-            signal
-            for signal in record["values"]
-            if signal["key"] in attributes and _suits(signal, attributes[signal["key"]])
-        ]
         targets.add(entity["key"])
-        result.append({**record, "values": values})
+        result.append({**record, "values": _record_values(record, entity)})
     return result
+
+
+def _own_records(simulator, entities):
+    """The records of a product without a device: all that can be filled, targets first.
+
+    Here the records are the data, so those that the blueprint does not know get plain values.
+    """
+    kinds = {key: entity["kind"] for key, entity in entities.items()}
+    waiting = [r for r in simulator.get("records", []) if kinds.get(r["entity"]) == "record"]
+    listed = {record["entity"] for record in waiting}
+    for key, entity in entities.items():
+        if entity["kind"] == "record" and key not in listed:
+            made = [_made_up(a) or _made_up_file(a) for a in entity.get("attributes", [])]
+            name = key if len(key) <= 12 else f"{key[:11]}_{m.digest(key)[:4]}"
+            values = [signal for signal in made if signal]
+            waiting.append({"entity": key, "name": name, "values": values})
+    targets = {"organization", *(["patient"] if "patient" in kinds.values() else [])}
+    result = []
+    while ready := next((r for r in waiting if _can_link(entities[r["entity"]], targets)), None):
+        waiting.remove(ready)
+        targets.add(ready["entity"])
+        result.append({**ready, "values": _record_values(ready, entities[ready["entity"]])})
+    return result
+
+
+def _scenarios(simulator, sent):
+    """The scenarios that still change something. `sent`: (entity, signal) of all that is sent."""
+    kept = {}
+    for owner, signal in sent:
+        kept.setdefault(signal["key"], []).append(_attributes(owner)[signal["key"]])
+    scenarios = []
+    for scenario in simulator.get("scenarios", []):
+        override = [
+            signal
+            for signal in scenario["override"]
+            if signal["key"] in kept and all(_suits(signal, a) for a in kept[signal["key"]])
+        ]
+        if override:
+            scenarios.append({**scenario, "override": override})
+    return scenarios
+
+
+def _fit_without_device(simulator, entities):
+    records = _own_records(simulator, entities)
+    if not records:
+        raise SimulatorError(
+            "the model has no device and no record that can be filled, so there is no first data "
+            "to send"
+        )
+    named = {
+        r["to"] for record in records for r in entities[record["entity"]].get("references", [])
+    }
+    sent = [(entities[r["entity"]], signal) for r in records for signal in r["values"]]
+    return check(
+        "simulator-profile",
+        {
+            **{k: v for k, v in simulator.items() if k not in ("device", "session")},
+            **{name: [] for name, _ in GROUPS},
+            "patient": "records" if "patient" in named else "none",
+            "records": records,
+            "scenarios": _scenarios(simulator, sent),
+        },
+    )
 
 
 def fit_simulator(simulator, model):
     entities = {entity["key"]: entity for entity in model["entities"]}
+    if not m.has_device(model):
+        return _fit_without_device(simulator, entities)
     device, session = _pair(simulator, model)
     patient_entity = next((e for e in model["entities"] if e["kind"] == "patient"), None)
     owners = {
@@ -147,18 +234,6 @@ def fit_simulator(simulator, model):
     records = _records(simulator, entities, device, session, patient)
     sent = [(owners[name], signal) for name, _ in GROUPS for signal in fitted[name]]
     sent += [(entities[r["entity"]], signal) for r in records for signal in r["values"]]
-    kept = {}
-    for owner, signal in sent:
-        kept.setdefault(signal["key"], []).append(_attributes(owner)[signal["key"]])
-    scenarios = []
-    for scenario in simulator.get("scenarios", []):
-        override = [
-            signal
-            for signal in scenario["override"]
-            if signal["key"] in kept and all(_suits(signal, a) for a in kept[signal["key"]])
-        ]
-        if override:
-            scenarios.append({**scenario, "override": override})
     return check(
         "simulator-profile",
         {
@@ -168,6 +243,6 @@ def fit_simulator(simulator, model):
             "session": session,
             "patient": patient,
             "records": records,
-            "scenarios": scenarios,
+            "scenarios": _scenarios(simulator, sent),
         },
     )

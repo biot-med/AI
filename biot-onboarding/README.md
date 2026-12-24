@@ -1,6 +1,6 @@
 # BioT Onboarding Plugin
 
-From an empty BioT environment to a working data model and first device data, at your own pace. You describe your device. The plugin proposes a data model, shows what it would change, applies it after your confirmation, and sends first data from a virtual device.
+From an empty BioT environment to a working data model and first data, at your own pace. You describe your product: a physical device, an app that patients use, or an algorithm that analyses data. The plugin proposes a data model, shows what it would change, applies it after your confirmation, and sends artificial first data.
 
 ## Commands
 
@@ -9,10 +9,10 @@ From an empty BioT environment to a working data model and first device data, at
 | `/biot-onboarding:start` | Shows where you are and what comes next |
 | `/biot-onboarding:wizard` | Opens all the steps as a graphical wizard in your browser |
 | `/biot-onboarding:connect` | Checks the login, the BioT version and the add-ons |
-| `/biot-onboarding:interview` | Asks about your device in about 15 minutes and writes a solution profile |
+| `/biot-onboarding:interview` | Asks about your product in about 15 minutes and writes a solution profile |
 | `/biot-onboarding:plan` | Compares your data model with your environment. Changes nothing |
 | `/biot-onboarding:apply` | Creates the data model after your confirmation |
-| `/biot-onboarding:simulate` | Sends status, a session and measurements from a virtual device |
+| `/biot-onboarding:simulate` | Sends first data: status, a session and measurements of a virtual device, or the records of one artificial run |
 | `/biot-onboarding:verify` | Checks the milestones. Changes nothing |
 | `/biot-onboarding:extend` | A sample plugin outline, starter queries and starter questions |
 | `/biot-onboarding:handover` | Solution document draft, ERD, review request, promotion steps, checklist |
@@ -29,7 +29,7 @@ In Claude Code:
 
 You need:
 
-- Python 3.10 or later. The virtual device also needs `paho-mqtt` and tells you how to add it.
+- Python 3.10 or later. A virtual device that sends status also needs `paho-mqtt` and tells you how to add it.
 - A development environment of BioT and a manufacturer admin login for it.
 - `~/.biot/.env` with `BIOT_API_URL`, `BIOT_DEVELOPER_USER` and `BIOT_DEVELOPER_PASS`, readable only by you (`chmod 600`). The wizard writes this file for you.
 

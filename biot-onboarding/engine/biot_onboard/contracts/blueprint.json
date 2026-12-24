@@ -10,6 +10,14 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$"
     },
+    "product": {
+      "enum": [
+        "device",
+        "app",
+        "algorithm"
+      ],
+      "description": "What the customer makes: a physical device, an app that patients use, or software that analyses data."
+    },
     "title": {
       "type": "string",
       "minLength": 1
@@ -61,6 +69,7 @@
   "required": [
     "schemaVersion",
     "name",
+    "product",
     "title",
     "summary",
     "fits",

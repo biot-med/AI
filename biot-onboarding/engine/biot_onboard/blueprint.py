@@ -35,7 +35,7 @@ def load_simulator(name):
     path = data_dir("blueprints") / name / "simulator.json"
     simulator = json.loads(path.read_text(encoding="utf-8"))
     entities = load(name)["entities"]
-    owners = {"status": simulator["device"], "summary": simulator["session"]}
+    owners = {"status": simulator.get("device"), "summary": simulator.get("session")}
     changes = [s for scenario in simulator.get("scenarios", []) for s in scenario["override"]]
     for group in ("status", "measurements", "summary"):
         units = {
@@ -48,6 +48,13 @@ def load_simulator(name):
         for signal in simulator.get(group, []) + [s for s in changes if s["key"] in own]:
             if signal.keys() & {"mean", "start"}:
                 signal["unit"] = units[signal["key"]]
+    by_key = {entity["key"]: entity for entity in entities}
+    for record in simulator.get("records", []):
+        fields = {a["key"]: a for a in by_key[record["entity"]].get("attributes", [])}
+        own = {signal["key"] for signal in record["values"]}
+        for signal in record["values"] + [s for s in changes if s["key"] in own]:
+            if fields[signal["key"]]["type"] in ("integer", "decimal"):
+                signal["unit"] = fields[signal["key"]].get("unit", "")
     return check("simulator-profile", simulator)
 
 

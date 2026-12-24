@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "clinic-equipment",
+  "product": "device",
   "title": "Clinic equipment",
   "summary": "Staff of a clinic treat with a system that stays in the clinic. The manufacturer follows the fleet, the consumables and the service. The model holds no patient data.",
   "fits": [

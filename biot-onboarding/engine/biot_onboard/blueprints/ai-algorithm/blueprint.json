@@ -1,0 +1,395 @@
+{
+  "schemaVersion": 1,
+  "name": "ai-algorithm",
+  "product": "algorithm",
+  "title": "AI algorithm",
+  "summary": "Software analyses a file or data, and a clinician decides about the result. There is no device. Every result keeps its input and the algorithm version that made it.",
+  "fits": [
+    "Software that reads images, signals or reports and gives a result",
+    "An AI model that supports a clinician's decision",
+    "An analysis that runs in your own cloud or in a BioT plugin"
+  ],
+  "entities": [
+    {
+      "key": "algorithm_version",
+      "kind": "record",
+      "scope": "global",
+      "label": "Algorithm Version",
+      "description": "One released version of the algorithm. The same for every organization.",
+      "attributes": [
+        {
+          "key": "version_number",
+          "label": "Version Number",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "version_state",
+          "label": "Version State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "in_test",
+              "label": "In Test"
+            },
+            {
+              "key": "released",
+              "label": "Released"
+            },
+            {
+              "key": "retired",
+              "label": "Retired"
+            }
+          ]
+        },
+        {
+          "key": "released_on",
+          "label": "Released On",
+          "type": "date",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "change_summary",
+          "label": "Change Summary",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "analysis",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Analysis",
+      "description": "One input that one version of the algorithm analyses.",
+      "attributes": [
+        {
+          "key": "input_file",
+          "label": "Input File",
+          "type": "file",
+          "role": "regular",
+          "phi": true,
+          "maxSizeMb": 100,
+          "extensions": [
+            "png",
+            "jpg",
+            "pdf",
+            "csv"
+          ]
+        },
+        {
+          "key": "input_quality",
+          "label": "Input Quality",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "good",
+              "label": "Good"
+            },
+            {
+              "key": "limited",
+              "label": "Limited"
+            },
+            {
+              "key": "rejected",
+              "label": "Rejected"
+            }
+          ]
+        },
+        {
+          "key": "analysis_state",
+          "label": "Analysis State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "waiting",
+              "label": "Waiting"
+            },
+            {
+              "key": "running",
+              "label": "Running"
+            },
+            {
+              "key": "done",
+              "label": "Done"
+            },
+            {
+              "key": "failed",
+              "label": "Failed"
+            }
+          ]
+        },
+        {
+          "key": "failure_reason",
+          "label": "Failure Reason",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "requested_at",
+          "label": "Requested At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "completed_at",
+          "label": "Completed At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "analyzed_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Analyses"
+        },
+        {
+          "key": "used_version",
+          "label": "Algorithm Version",
+          "to": "algorithm_version",
+          "required": true,
+          "reverseLabel": "Analyses"
+        }
+      ]
+    },
+    {
+      "key": "analysis_result",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Analysis Result",
+      "description": "What the algorithm found in one analysis. Nobody changes it afterwards.",
+      "attributes": [
+        {
+          "key": "finding",
+          "label": "Finding",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "detected",
+              "label": "Detected"
+            },
+            {
+              "key": "not_detected",
+              "label": "Not Detected"
+            },
+            {
+              "key": "inconclusive",
+              "label": "Inconclusive"
+            }
+          ]
+        },
+        {
+          "key": "confidence",
+          "label": "Confidence",
+          "type": "decimal",
+          "role": "regular",
+          "phi": false,
+          "unit": "%",
+          "range": [
+            0,
+            100
+          ]
+        },
+        {
+          "key": "explanation",
+          "label": "Explanation",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "found_at",
+          "label": "Found At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "source_analysis",
+          "label": "Analysis",
+          "to": "analysis",
+          "required": true,
+          "reverseLabel": "Analysis Results"
+        }
+      ]
+    },
+    {
+      "key": "clinician_review",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Clinician Review",
+      "description": "What a clinician decided about one result.",
+      "attributes": [
+        {
+          "key": "decision",
+          "label": "Decision",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "agree",
+              "label": "Agree"
+            },
+            {
+              "key": "disagree",
+              "label": "Disagree"
+            },
+            {
+              "key": "repeat",
+              "label": "Repeat the Analysis"
+            }
+          ]
+        },
+        {
+          "key": "final_finding",
+          "label": "Final Finding",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "detected",
+              "label": "Detected"
+            },
+            {
+              "key": "not_detected",
+              "label": "Not Detected"
+            },
+            {
+              "key": "inconclusive",
+              "label": "Inconclusive"
+            }
+          ]
+        },
+        {
+          "key": "review_comment",
+          "label": "Comment",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "reviewed_at",
+          "label": "Reviewed At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "reviewed_result",
+          "label": "Analysis Result",
+          "to": "analysis_result",
+          "required": true,
+          "reverseLabel": "Clinician Reviews"
+        }
+      ]
+    },
+    {
+      "key": "patient",
+      "kind": "patient",
+      "label": "Patient",
+      "attributes": []
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "analysis",
+      "attributes": [
+        "_name",
+        "analyzed_patient",
+        "analysis_state",
+        "input_quality",
+        "requested_at"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "expand",
+      "entity": "analysis",
+      "attributes": [
+        "_name",
+        "analyzed_patient",
+        "used_version",
+        "input_file",
+        "input_quality",
+        "analysis_state",
+        "failure_reason",
+        "requested_at",
+        "completed_at"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "analysis_result",
+      "attributes": [
+        "_name",
+        "source_analysis",
+        "finding",
+        "confidence",
+        "found_at"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "clinician_review",
+      "attributes": [
+        "_name",
+        "reviewed_result",
+        "decision",
+        "final_finding",
+        "reviewed_at"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "algorithm_version",
+      "attributes": [
+        "_name",
+        "version_number",
+        "version_state",
+        "released_on"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "How often did clinicians agree with each algorithm version?",
+    "How many analyses failed or had a rejected input in the last 30 days?",
+    "How are findings and confidence spread over the algorithm versions?"
+  ],
+  "samplePluginNeeds": [
+    "analysis.input_file",
+    "analysis.input_quality.rejected",
+    "analysis.analysis_state.waiting",
+    "analysis.analysis_state.done",
+    "analysis.analysis_state.failed",
+    "analysis_result.finding",
+    "analysis_result.confidence"
+  ]
+}

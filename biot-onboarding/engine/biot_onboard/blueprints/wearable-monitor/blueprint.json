@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "wearable-monitor",
+  "product": "device",
   "title": "Wearable monitor with a phone gateway",
   "summary": "A patient wears a sensor. A phone app receives its data and sends it to BioT. Clinicians review monitoring sessions and act on alerts.",
   "fits": [

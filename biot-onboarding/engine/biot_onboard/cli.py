@@ -152,9 +152,14 @@ def extend(args, store):
     return 0
 
 
+def _capabilities(store):
+    """What `connect` saw. Empty before the first connection."""
+    return store.state().get("capabilities") or {}
+
+
 def lint_command(args, store):
     model, profile = _model(args, store)
-    findings = lint.lint(model, profile=profile)
+    findings = lint.lint(model, profile=profile, capabilities=_capabilities(store))
     _print_findings(findings)
     for reason in profiles.complexity_flags(profile):
         print(f"Guided onboarding is a better fit: {reason}")
@@ -243,14 +248,16 @@ def simulate(args, store):
     simulator = blueprint.load_simulator(profile["blueprint"])
     device = VirtualDevice(env, site, store, model, simulator, say=print)
     if device.finished() and not (args.again or args.scenario):
-        print("The virtual device has finished a session already. Use --again for another one")
+        what = "device has finished a session" if device.has_device else "run was made"
+        print(f"The virtual {what} already. Use --again for another one")
         return 0
     if not args.apply:
         for line in device.describe(args.scenario):
             print(f"  {line}")
-        print("Dry run. Nothing was sent. Add --apply to run the virtual device")
+        what = "to run the virtual device" if device.has_device else "to store this"
+        print(f"Dry run. Nothing was sent. Add --apply {what}")
         return 0
-    if not mqtt.available():
+    if device.needs_mqtt and not mqtt.available():
         raise BiotError(f"the status message needs MQTT. Run: {mqtt.INSTALL}")
     device.run(args.scenario)
     print(f"Done with {env.writes + site.writes} write calls. Next: run verify")
@@ -260,7 +267,7 @@ def simulate(args, store):
 
 def _point_to_analytics(store, chosen):
     """The engine cannot see whether AI Studio is there, so it says so."""
-    capabilities = store.state().get("capabilities") or {}
+    capabilities = _capabilities(store)
     analytics = (capabilities.get("analyticsDb") or {}).get("activationState") or ""
     if not analytics.startswith("ACTIVE"):
         return
@@ -275,8 +282,11 @@ def verify_command(args, store):
     env = _environment(args)
     shared = profile.get("environment", {}).get("shared", False)
     checks = verify.Checks(env, model, store.record(env.url), shared)
+    counts = verify.reached(store.state(), model)
     for name, detail in checks.run().items():
-        store.reach(name, detail)
+        if name not in checks.spare:
+            data = verify.data_kind(model) if name in verify.FIRST_DATA else None
+            store.reach(name, detail, data=data, again=name not in counts)
     return status(args, store)
 
 
@@ -294,7 +304,7 @@ def handover(args, store):
         "record": store.load("deployment-record"),
         "state": store.load("milestones"),
     }
-    findings = lint.lint(model, profile=profile)
+    findings = lint.lint(model, profile=profile, capabilities=_capabilities(store))
     folder = Path(args.project) / drafts.FOLDER
     files = drafts.Handover(profile, model, findings, documents).files()
     kept = drafts.write(folder, files)
@@ -306,15 +316,33 @@ def handover(args, store):
     return 0
 
 
+def _saved_model(store):
+    """(model, kind of product) of the saved profile, once there is one."""
+    profile = store.load("solution-profile")
+    if not profile:
+        return None, "device"
+    chosen = blueprint.load(profile["blueprint"])
+    return blueprint.fit(chosen, profile), chosen["product"]
+
+
+def milestones(store):
+    """All of them, in the words of the saved profile."""
+    return verify.milestones(*_saved_model(store))
+
+
+def reached(store):
+    return verify.reached(store.state(), _saved_model(store)[0])
+
+
 def status(args, store):
-    state = store.state()
-    for name, title in verify.TITLES.items():
-        entry = state["milestones"].get(name)
+    done, listed = reached(store), milestones(store)
+    for item in listed:
+        entry = done.get(item["id"])
         mark = f"{entry['reachedAt']}  {entry['detail']}" if entry else "-"
-        print(f"{name:>4}  {title}: {mark}")
-    upcoming = verify.next_milestone(state)
+        print(f"{item['id']:>4}  {item['title']}: {mark if item['needed'] else 'not needed'}")
+    upcoming = verify.next_milestone(done, listed)
     if upcoming:
-        print(f"Next: {verify.NEXT_ACTION[upcoming]}")
+        print(f"Next: {upcoming['next']}")
     return 0
 
 

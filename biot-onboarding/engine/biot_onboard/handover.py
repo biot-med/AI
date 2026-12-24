@@ -6,8 +6,8 @@ Reads only the project folder. Sends nothing (OB-28). People finish and approve 
 import json
 from datetime import datetime, timezone
 
+from biot_onboard import blueprint, verify
 from biot_onboard import model as m
-from biot_onboard import verify
 from biot_onboard.lint import permanent_choices
 from biot_onboard.plan import keep_names
 from biot_onboard.profile import complexity_flags
@@ -36,8 +36,17 @@ CONNECTIONS = {
     "mqtt": "connects directly to BioT over MQTT with its own certificate",
     "gateway-app": "sends its data through a gateway app",
     "file-upload": "uploads files",
+    "api": "sends its data over the BioT API",
     "undecided": "has no decided connection yet",
 }
+# Where an algorithm runs. The answer is `runsIn` of the profile's product.
+RUNS = {
+    "own-cloud": "runs in the customer's cloud. It reads its input from BioT and stores its "
+    "results over the BioT API",
+    "plugin": "runs in a BioT plugin, which starts when an input arrives and stores the result",
+    "undecided": "it is not decided yet where the algorithm runs",
+}
+DEVICE_PAGES = ("device-integration", "device-api-access", "remote-configuration")
 LINKS = [
     ("System concepts", "system-concepts"),
     ("BioT portals", "portals"),
@@ -84,6 +93,11 @@ class Handover:
         self.names = m.names(self.model)
         self.entities = {entity["key"]: entity for entity in self.model["entities"]}
         self.product = profile["product"]["name"]
+        self.has_device = m.has_device(self.model)
+        kind = blueprint.load(profile["blueprint"])["product"]
+        self.is_app = self.has_device and kind == "app"
+        runs_in = profile["product"].get("runsIn", "undecided")
+        self.is_algorithm = kind == "algorithm" or runs_in != "undecided"
         self.date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         self.flags = complexity_flags(profile)
 
@@ -156,7 +170,19 @@ class Handover:
         for device in self.of_kind("device"):
             if connections.get(device["key"], "undecided") == "undecided":
                 questions.append(f"How does the {device['label']} connect to BioT?")
+            if self.is_app:
+                questions += [
+                    f"Who registers the {device['label']} in BioT when a patient starts to use "
+                    f"the app?",
+                    "How does the app sign in: as its installation, or as the patient?",
+                ]
+        if self.is_algorithm and self.runs_in == "undecided":
+            questions.append("Where does the algorithm run: in your own cloud or in a BioT plugin?")
         return questions
+
+    @property
+    def runs_in(self):
+        return self.profile["product"].get("runsIn", "undecided")
 
     # Solution document
 
@@ -210,7 +236,11 @@ class Handover:
             "## 10. Open questions",
             bullets(self.open_questions()),
             "## 11. Useful links",
-            bullets(link(page, text) for text, page in LINKS),
+            bullets(
+                link(page, text)
+                for text, page in LINKS
+                if self.has_device or page not in DEVICE_PAGES
+            ),
         ]
         return "\n\n".join(sections) + "\n"
 
@@ -268,9 +298,13 @@ class Handover:
 
     def _users(self):
         manages = "users, the patients" if self.of_kind("patient") else "users"
+        system = (
+            "devices, templates, organizations" if self.has_device else "templates, organizations"
+        )
+        those = f"{manages} and the devices" if self.has_device else manages.replace(", ", " and ")
         rows = [
-            ("Manufacturer admin", "Manages the whole system: devices, templates, organizations"),
-            ("Organization admin", f"Manages the {manages} and the devices of an organization"),
+            ("Manufacturer admin", f"Manages the whole system: {system}"),
+            ("Organization admin", f"Manages the {those} of an organization"),
         ]
         for entity in self.of_kind("organization-user", "caregiver"):
             rows.append((entity["label"], entity.get("description", KINDS[entity["kind"]])))
@@ -293,8 +327,13 @@ class Handover:
         for device in self.of_kind("device"):
             how = CONNECTIONS[connections.get(device["key"]) or "undecided"]
             result.append(f"{device['label']}: {how}.")
+        if self.is_app:
+            result.append("BioT keeps each installation of the app as a device.")
+        if self.is_algorithm:
+            result.append(f"Algorithm: {RUNS[self.runs_in]}.")
+        fleet = "the fleet, the organizations" if self.has_device else "the organizations"
         result += [
-            "BioT Manufacturer Portal: the fleet, the organizations and the configuration.",
+            f"BioT Manufacturer Portal: {fleet} and the configuration.",
             "BioT Organization Portal: the daily work of a clinic or a site.",
             "The system serves many organizations. An organization is a clinic, a hospital or a "
             "study site, and sees only its own data.",
@@ -303,16 +342,7 @@ class Handover:
         return result
 
     def _flows(self):
-        flows = [
-            (
-                "Device provisioning",
-                [
-                    "A manufacturer user registers the device in the Manufacturer Portal.",
-                    *self._sign_in(),
-                    "The manufacturer assigns the device to the organization that receives it.",
-                ],
-            )
-        ]
+        flows = [self._provisioning()] if self.has_device else []
         if self.of_kind("patient"):
             flows.append(
                 (
@@ -332,6 +362,11 @@ class Handover:
             )
         if self.measurements():
             sessions.append(f"Measurements during a session: {', '.join(self.measurements())}.")
+        if not self.has_device:
+            sessions.append(
+                "The input and the results are records. Each one is stored over the BioT API, and "
+                "a file is uploaded before the record that points to it."
+            )
         flows.append(("Sending data to BioT", sessions))
         settings = [
             f"{device['label']}: {', '.join(labels)}."
@@ -369,6 +404,30 @@ class Handover:
             f"### 8.{number} {title}\n\n{bullets(lines)}"
             for number, (title, lines) in enumerate(flows, 1)
         ]
+
+    def _provisioning(self):
+        if self.is_app:
+            return (
+                "App installations",
+                [
+                    "Each installation of the app is registered in BioT as a device, and it "
+                    "belongs to one organization.",
+                    *(
+                        ["It is assigned to the patient who uses it."]
+                        if self.of_kind("patient")
+                        else []
+                    ),
+                    "Who registers it, and how the app signs in, is an open question below.",
+                ],
+            )
+        return (
+            "Device provisioning",
+            [
+                "A manufacturer user registers the device in the Manufacturer Portal.",
+                *self._sign_in(),
+                "The manufacturer assigns the device to the organization that receives it.",
+            ],
+        )
 
     def _sign_in(self):
         """How a device proves who it is. Only a direct connection is certain to use its own."""
@@ -422,7 +481,7 @@ class Handover:
             notes.append(f"unit {attribute['unit']}")
         if attribute.get("range"):
             notes.append("range {} to {}".format(*attribute["range"]))
-        if attribute.get("unique"):
+        if attribute.get("unique") and entity.get("scope") != "global":
             notes.append("unique")
         if attribute.get("options"):
             notes.append("options: " + ", ".join(o["label"] for o in attribute["options"]))
@@ -478,7 +537,7 @@ class Handover:
     def review_request(self):
         templates = m.translate(self.model)
         choices = permanent_choices(templates)
-        reached = self.state["milestones"]
+        reached = verify.reached(self.state, self.model)
         plan = self.plan
         parts = [
             f"# Review request: {self.product}",
@@ -512,11 +571,12 @@ class Handover:
                 ["Milestone", "Reached", "Detail"],
                 [
                     (
-                        f"{name} {title}",
-                        reached.get(name, {}).get("reachedAt", "Not yet"),
-                        reached.get(name, {}).get("detail", ""),
+                        f"{item['id']} {item['title']}",
+                        reached.get(item["id"], {}).get("reachedAt", "Not yet"),
+                        reached.get(item["id"], {}).get("detail", ""),
                     )
-                    for name, title in verify.TITLES.items()
+                    for item in verify.milestones(self.model, "app" if self.is_app else "device")
+                    if item["needed"]
                 ],
             ),
         ]
@@ -526,11 +586,14 @@ class Handover:
         profile = self.profile
         product, plans = profile["product"], profile.get("plans", {})
         organizations = profile.get("organizations", {})
+        where = {"own-cloud": "The customer's cloud", "plugin": "A BioT plugin"}
+        runs = [("Algorithm runs in", where.get(self.runs_in, OPEN))] if self.is_algorithm else []
         return [
             ("Purpose", product["purpose"]),
             ("Blueprint", profile["blueprint"]),
             ("Stage", product.get("stage", OPEN)),
-            ("Devices", ", ".join(self.labels("device"))),
+            *runs,
+            ("Devices", ", ".join(self.labels("device")) or "None"),
             ("Sessions", ", ".join(self.labels("session")) or "None"),
             ("Records", ", ".join(self.labels("record")) or "None"),
             ("Patients", yes(self.of_kind("patient"))),
@@ -621,7 +684,7 @@ class Handover:
 
     def go_live(self):
         has_patients = bool(self.of_kind("patient"))
-        reached = self.state["milestones"]
+        reached = verify.reached(self.state, self.model)
 
         def done(milestone):
             return "x" if milestone in reached else " "
@@ -645,18 +708,7 @@ class Handover:
                     (" ", "No test or virtual patient exists in production"),
                 ],
             ),
-            (
-                "Devices",
-                [
-                    (done("M11"), "A real device has sent status, a session and its data (M11)"),
-                    (
-                        " ",
-                        "The device or its gateway app keeps its credentials in protected storage",
-                    ),
-                    (" ", "The device stores data while it is offline and sends it later"),
-                    (" ", "The provisioning of many devices is tested"),
-                ],
-            ),
+            self._connected(done),
             (
                 "Operation",
                 [
@@ -675,10 +727,11 @@ class Handover:
                 ],
             ),
         ]
+        thing = "device" if self.has_device and not self.is_app else "product"
         parts = [
             f"# Go-live checklist: {self.product}",
             "BioT onboarding ticked what it has seen or what you confirmed. You check the rest. "
-            "The regulatory status of the device stays the responsibility of its manufacturer.",
+            f"The regulatory status of the {thing} stays the responsibility of its manufacturer.",
         ]
         for title, items in groups:
             if not has_patients:
@@ -687,6 +740,33 @@ class Handover:
                 f"## {title}\n\n" + "\n".join(f"- [{mark}] {text}" for mark, text in items)
             )
         return "\n\n".join(parts) + "\n"
+
+    def _connected(self, done):
+        """What has to work on the customer's side of the connection."""
+        if not self.has_device:
+            items = [
+                (done("M11"), "Your own software has stored a result (M11)"),
+                (" ", "Every result names its input and the version that made it"),
+                (" ", "Your software keeps its credentials in protected storage"),
+                (" ", "A failed or repeated run stores no result twice"),
+                (" ", "The change to a new version is tested, and old results keep theirs"),
+            ]
+            return "Software", items
+        if self.is_app:
+            items = [
+                (done("M11"), "Your own app has sent a session and its data (M11)"),
+                (" ", "The app keeps its credentials in protected storage"),
+                (" ", "The app stores data while it is offline and sends it later"),
+                (" ", "The change to a new phone is tested"),
+            ]
+            return "App", items
+        items = [
+            (done("M11"), "A real device has sent status, a session and its data (M11)"),
+            (" ", "The device or its gateway app keeps its credentials in protected storage"),
+            (" ", "The device stores data while it is offline and sends it later"),
+            (" ", "The provisioning of many devices is tested"),
+        ]
+        return "Devices", items
 
 
 def _plain(text):

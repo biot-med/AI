@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "diagnostic-analyzer",
+  "product": "device",
   "title": "Diagnostic analyzer",
   "summary": "An analyzer in a laboratory or a clinic tests samples of many patients. Each result is a record of its patient, and quality control events show that the analyzer can be trusted.",
   "fits": [
@@ -21,8 +22,7 @@
           "label": "Test Code",
           "type": "label",
           "role": "regular",
-          "phi": false,
-          "unique": true
+          "phi": false
         },
         {
           "key": "result_unit",

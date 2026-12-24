@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "name": "patient-app",
+  "product": "app",
+  "title": "App for patients",
+  "summary": "Patients use an app at home. Each installation of the app counts as a device in BioT, so its sessions and readings are stored like those of a device. No hardware is needed.",
+  "fits": [
+    "An app that guides exercises, therapy or self-care",
+    "Readings that come from the phone or that the patient enters",
+    "Questionnaires that show progress over weeks"
+  ],
+  "entities": [
+    {
+      "key": "app_installation",
+      "kind": "device",
+      "label": "App Installation",
+      "description": "The app on the phone of one patient. BioT keeps it as a device.",
+      "attributes": [
+        {
+          "key": "phone_system",
+          "label": "Phone System",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "ios",
+              "label": "iOS"
+            },
+            {
+              "key": "android",
+              "label": "Android"
+            },
+            {
+              "key": "web",
+              "label": "Web"
+            }
+          ]
+        },
+        {
+          "key": "app_version",
+          "label": "App Version",
+          "type": "label",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "daily_goal",
+          "label": "Daily Goal",
+          "type": "integer",
+          "role": "configuration",
+          "phi": false,
+          "unit": "min",
+          "range": [
+            5,
+            120
+          ]
+        },
+        {
+          "key": "reminder_on",
+          "label": "Reminder On",
+          "type": "boolean",
+          "role": "configuration",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "app_session",
+      "kind": "session",
+      "of": "app_installation",
+      "label": "App Session",
+      "description": "One time that a patient used the app.",
+      "attributes": [
+        {
+          "key": "activity",
+          "label": "Activity",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "exercise",
+              "label": "Exercise"
+            },
+            {
+              "key": "breathing",
+              "label": "Breathing"
+            },
+            {
+              "key": "education",
+              "label": "Education"
+            }
+          ]
+        },
+        {
+          "key": "active_minutes",
+          "label": "Active Minutes",
+          "type": "decimal",
+          "role": "summary",
+          "phi": false,
+          "unit": "min"
+        },
+        {
+          "key": "average_movement",
+          "label": "Average Movement Rate",
+          "type": "integer",
+          "role": "summary",
+          "phi": false,
+          "unit": "1/min"
+        },
+        {
+          "key": "finished",
+          "label": "Finished",
+          "type": "boolean",
+          "role": "summary",
+          "phi": false
+        }
+      ]
+    },
+    {
+      "key": "inactivity_alert",
+      "kind": "patient-alert",
+      "label": "Inactivity Alert",
+      "description": "The patient has not used the app for several days.",
+      "attributes": [
+        {
+          "key": "days_inactive",
+          "label": "Days Without a Session",
+          "type": "integer",
+          "role": "regular",
+          "phi": false
+        },
+        {
+          "key": "last_used_on",
+          "label": "Last Used On",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        }
+      ]
+    },
+    {
+      "key": "care_plan",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Care Plan",
+      "description": "What a patient is to do with the app, and for how long.",
+      "attributes": [
+        {
+          "key": "sessions_per_week",
+          "label": "Sessions per Week",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "range": [
+            1,
+            21
+          ]
+        },
+        {
+          "key": "start_date",
+          "label": "Start Date",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "end_date",
+          "label": "End Date",
+          "type": "date",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "plan_state",
+          "label": "Plan State",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "active",
+              "label": "Active"
+            },
+            {
+              "key": "ended",
+              "label": "Ended"
+            }
+          ]
+        },
+        {
+          "key": "instructions",
+          "label": "Instructions",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "planned_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Care Plans"
+        }
+      ]
+    },
+    {
+      "key": "questionnaire_answer",
+      "kind": "record",
+      "scope": "organization",
+      "label": "Questionnaire Answer",
+      "description": "One questionnaire that a patient filled in, with its score.",
+      "attributes": [
+        {
+          "key": "questionnaire",
+          "label": "Questionnaire",
+          "type": "single_select",
+          "role": "regular",
+          "phi": false,
+          "options": [
+            {
+              "key": "well_being",
+              "label": "Well-Being"
+            },
+            {
+              "key": "symptoms",
+              "label": "Symptoms"
+            },
+            {
+              "key": "satisfaction",
+              "label": "Satisfaction"
+            }
+          ]
+        },
+        {
+          "key": "total_score",
+          "label": "Total Score",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "range": [
+            0,
+            100
+          ]
+        },
+        {
+          "key": "free_text",
+          "label": "Free Text",
+          "type": "paragraph",
+          "role": "regular",
+          "phi": true
+        },
+        {
+          "key": "answered_at",
+          "label": "Answered At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": true
+        }
+      ],
+      "references": [
+        {
+          "key": "answering_patient",
+          "label": "Patient",
+          "to": "patient",
+          "required": true,
+          "reverseLabel": "Questionnaire Answers"
+        },
+        {
+          "key": "answered_in",
+          "label": "App Session",
+          "to": "app_session",
+          "reverseLabel": "Questionnaire Answers"
+        }
+      ]
+    },
+    {
+      "key": "patient",
+      "kind": "patient",
+      "label": "Patient",
+      "attributes": [
+        {
+          "key": "movement_rate",
+          "label": "Movement Rate",
+          "type": "integer",
+          "role": "measurement",
+          "phi": false,
+          "unit": "1/min",
+          "range": [
+            0,
+            300
+          ]
+        },
+        {
+          "key": "effort",
+          "label": "Effort",
+          "type": "integer",
+          "role": "measurement",
+          "phi": false,
+          "range": [
+            0,
+            10
+          ]
+        }
+      ]
+    }
+  ],
+  "portalViews": [
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "app_installation",
+      "attributes": [
+        "_id",
+        "_patient",
+        "phone_system",
+        "app_version"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "expand",
+      "entity": "app_installation",
+      "attributes": [
+        "_id",
+        "_patient",
+        "phone_system",
+        "app_version",
+        "daily_goal",
+        "reminder_on"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "app_session",
+      "attributes": [
+        "_patient",
+        "_state",
+        "_startTime",
+        "activity",
+        "active_minutes",
+        "finished"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "questionnaire_answer",
+      "attributes": [
+        "answering_patient",
+        "questionnaire",
+        "total_score",
+        "answered_at"
+      ]
+    },
+    {
+      "portal": "organization",
+      "view": "list",
+      "entity": "care_plan",
+      "attributes": [
+        "planned_patient",
+        "sessions_per_week",
+        "plan_state",
+        "start_date"
+      ]
+    },
+    {
+      "portal": "manufacturer",
+      "view": "list",
+      "entity": "app_installation",
+      "attributes": [
+        "_id",
+        "_ownerOrganization",
+        "phone_system",
+        "app_version"
+      ]
+    }
+  ],
+  "starterQuestions": [
+    "How many sessions did patients finish per week, per organization?",
+    "How did the average questionnaire score change per month?",
+    "Which app versions are in use on which phone systems?"
+  ],
+  "samplePluginNeeds": [
+    "app_session",
+    "care_plan.plan_state.active",
+    "inactivity_alert.days_inactive",
+    "inactivity_alert.last_used_on"
+  ]
+}

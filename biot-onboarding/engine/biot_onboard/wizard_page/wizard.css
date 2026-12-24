@@ -162,6 +162,9 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 .choice input { flex: none; margin-top: 0.1875rem; }
 .choice-text, .choice-fits { display: block; }
 .choice-fits { margin-top: 0.125rem; color: var(--ink-soft); font-size: 0.8125rem; }
+.choices + .choices { margin-top: 1.75rem; }
+.brings { max-width: 56rem; margin: 1rem 0 0; }
+.map-note { margin: 0.75rem 0 0; color: var(--ink-soft); }
 .choices:disabled .choice { cursor: not-allowed; }
 .choices:disabled .choice:not(:has(:checked)) { color: var(--ink-soft); background: none; }
 

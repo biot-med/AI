@@ -55,13 +55,13 @@ A wearable that keeps two of the blueprint's measurements, adds one, and adds a 
 
 | Section | Holds |
 |---|---|
-| `product` | `name`, `purpose`, `careSetting`, `stage` (development, study, commercial), `markets` |
+| `product` | `name`, `purpose`, `careSetting`, `stage` (development, study, commercial), `markets`, `runsIn` for an algorithm (own-cloud, plugin, undecided) |
 | `naming` | `prefix` (up to 8 characters), `displayPrefix` (up to 24) |
 | `environment` | `shared`: true when other projects use the environment too |
-| `devices` | `key`, `label`, `connection` (mqtt, gateway-app, file-upload, undecided), `attributes`, `commands`, `alerts` |
+| `devices` | `key`, `label`, `connection` (mqtt, gateway-app, file-upload, api, undecided), `attributes`, `commands`, `alerts` |
 | `patientAlerts` | Alerts about a patient, such as a missed treatment: `key`, `label`, `attributes` |
 | `sessions` | `key`, `label`, `of` (the device's key), `attributes` with the role `summary` |
-| `measurements` | Attributes of the patient over time |
+| `measurements` | Attributes of the patient over time. BioT stores them only for a device |
 | `people` | `patients` (true or false), `patientFields` (attributes), `organizationUsers` and `caregivers` (each with `key`, `label`, `attributes`), `restrictedPersonas` (a list of sentences, such as "Analyst: must not see who the patient is") |
 | `organizations` | `levels`, `expectedAtLaunch` |
 | `records` | `key`, `label`, `scope` (organization or global), `attributes`, `references` |

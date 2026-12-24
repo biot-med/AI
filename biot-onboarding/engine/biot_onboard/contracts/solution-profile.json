@@ -43,6 +43,14 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "runsIn": {
+          "enum": [
+            "own-cloud",
+            "plugin",
+            "undecided"
+          ],
+          "description": "Where an algorithm runs."
         }
       },
       "required": [
@@ -90,6 +98,7 @@
               "mqtt",
               "gateway-app",
               "file-upload",
+              "api",
               "undecided"
             ]
           },

@@ -31,6 +31,13 @@
           "detail": {
             "type": "string",
             "minLength": 1
+          },
+          "data": {
+            "description": "First data only: whether a device or records brought it. A device when missing.",
+            "enum": [
+              "device",
+              "records"
+            ]
           }
         },
         "required": [

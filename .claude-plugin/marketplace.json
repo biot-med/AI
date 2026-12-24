@@ -11,8 +11,8 @@
     {
       "name": "biot-onboarding",
       "source": "./biot-onboarding",
-      "description": "Self-paced BioT onboarding: describe your device, get a data model, apply it to your environment and send first data from a virtual device",
-      "version": "0.1.1"
+      "description": "Self-paced BioT onboarding: describe your device, patient app or algorithm, get a data model, apply it to your environment and send artificial first data",
+      "version": "0.2.0"
     }
   ]
 }

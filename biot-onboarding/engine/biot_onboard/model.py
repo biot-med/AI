@@ -20,6 +20,7 @@ ENTITY_TYPES = {
     "patient-alert": "patient-alert",
     "patient": "patient",
 }
+# BioT stores a session and a measurement only with a device id.
 NEEDS_DEVICE = ("session", "command", "device-alert")
 PATIENT_TEMPLATE = "$patient"  # stands for the one Patient template, whatever its name is
 PLATFORM_TARGETS = ("patient", "organization", "device", "organization-user", "caregiver")
@@ -123,6 +124,11 @@ def members(entity):
     return [*entity.get("attributes", []), *entity.get("references", [])]
 
 
+def has_device(model):
+    """Software that only analyses data has none. Then its records are its data."""
+    return any(entity["kind"] == "device" for entity in model["entities"])
+
+
 def names(model):
     """Platform name of every attribute and reference, by (entity key, member key).
 
@@ -191,10 +197,13 @@ def translate(model, capabilities=None):
     sides = _reverse_names(model, entities)
     items = []
     for entity in ordered(model):
+        attributes = [a for a in entity.get("attributes", []) if not a.get("reuse")]
+        if entity.get("scope") == "global":
+            # Seen live on 2.4.2: BioT answers 500 for a shared record with a unique value.
+            attributes = [{**a, "unique": False} for a in attributes]
         custom = [
             _attribute(a, member_names[entity["key"], a["key"]], capabilities or {})
-            for a in entity.get("attributes", [])
-            if not a.get("reuse")
+            for a in attributes
         ]
         custom += [
             _custom_reference(
@@ -226,6 +235,9 @@ def translate(model, capabilities=None):
     return items
 
 
+MEGABYTE = 1024 * 1024  # BioT takes the size limit of a file in bytes (seen live)
+
+
 def _attribute(attribute, name, capabilities):
     kind = attribute.get("type")
     validation = {"mandatory": attribute.get("required", False)}
@@ -235,7 +247,7 @@ def _attribute(attribute, name, capabilities):
     if "default" in attribute:
         validation["defaultValue"] = attribute["default"]
     if "maxSizeMb" in attribute:
-        validation["max"] = attribute["maxSizeMb"]
+        validation["max"] = round(attribute["maxSizeMb"] * MEGABYTE)
     if "extensions" in attribute and limits_file_types(capabilities):
         validation["allowedExtensions"] = attribute["extensions"]
     body = {
@@ -389,8 +401,11 @@ def attribute_differences(wanted, live):
     want_rules, live_rules = wanted.get("validation", {}), live.get("validation") or {}
     for key in ("mandatory", "unique"):
         compare(key, bool(want_rules.get(key)), bool(live_rules.get(key)))
+    is_file = wanted.get("type") in ("FILE", "IMAGE")
     for key in want_rules.keys() - {"mandatory", "unique", "allowedExtensions"}:
-        compare(key, want_rules[key], live_rules.get(key))
+        # The size limit of a file can be raised later, so it is no reason to stop.
+        bucket = cosmetic if is_file and key == "max" else permanent
+        compare(key, want_rules[key], live_rules.get(key), bucket)
     if "allowedExtensions" in want_rules:
         # Not permanent: a template made before 2.4.4 has none, and stays the customer's own.
         have = live_rules.get("allowedExtensions")
@@ -410,6 +425,15 @@ def attribute_differences(wanted, live):
     return permanent, cosmetic
 
 
+def is_shared(template):
+    """Whether records of this template belong to no organization. For a body and a live one."""
+    owner = [a for a in template["builtInAttributes"] if a["name"] == "_ownerOrganization"]
+    kind = template.get("entityType") or template.get("entityTypeName")
+    return kind == "generic-entity" and not any(
+        (a.get("validation") or {}).get("mandatory") for a in owner
+    )
+
+
 def template_differences(body, live):
     """(missing attributes, permanent differences, cosmetic differences). `body` has real ids."""
     missing, permanent, cosmetic = [], [], []
@@ -423,7 +447,15 @@ def template_differences(body, live):
         existing = {a["name"]: a for a in live.get(group) or []}
         for wanted in body[group]:
             if wanted["name"] in existing:
-                hard, soft = attribute_differences(wanted, existing[wanted["name"]])
+                have = existing[wanted["name"]]
+                if is_shared(body) and (have.get("validation") or {}).get("unique"):
+                    # Made by version 0.1.x. It cannot be changed, and is no reason to stop.
+                    cosmetic.append(
+                        f"{wanted['name']}: it is unique, and BioT 2.4.2 cannot store a shared "
+                        f"record with a value in it"
+                    )
+                    have = {**have, "validation": {**have["validation"], "unique": False}}
+                hard, soft = attribute_differences(wanted, have)
                 permanent += hard
                 cosmetic += soft
             elif group == "customAttributes":

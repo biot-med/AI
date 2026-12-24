@@ -1,5 +1,7 @@
 """From an applied data model to first data: patient, device, status, session, data, records.
 
+A product without a device has only records: files are uploaded, and the records point to them.
+
 Status goes over MQTT, because BioT refuses it over REST for the logins a customer has. Everything
 else goes over REST. Every step reads before it writes, so a run that stopped is continued by the
 next one, and a finished run is not repeated.
@@ -10,10 +12,10 @@ import random
 from datetime import datetime, timedelta, timezone
 
 from biot_onboard import model as m
-from biot_onboard.env import ApiError, BiotError
+from biot_onboard.env import ApiError, BiotError, records_paths
 from biot_onboard.plan import is_ours, keep_names, live_templates
 from biot_onboard.record import find, now, put, remove
-from biot_virtual_device import mqtt, signals
+from biot_virtual_device import mqtt, samples, signals
 from biot_virtual_device.fitting import fit_simulator
 
 PATIENTS = "/organization/v1/users/patients"
@@ -21,7 +23,6 @@ DEVICES = "/device/v2/devices"
 SESSIONS = "/device/v1/devices/usage-sessions"
 MEASUREMENTS = "/measurement/v1/measurements/bulk"
 RAW = "/measurement/v2/measurements/raw"
-RECORDS = "/generic-entity/{}/generic-entities"
 BULK = 100
 STATUS_WAITS = (1, 2, 5, 10, 20)
 LATE_WAITS = (5, 10, 20, 30)
@@ -70,6 +71,11 @@ def synthetic_value(attribute, seed):
 def refusal(attribute, value):
     """Why BioT would not take this value for the live attribute, or None."""
     rules, options = attribute.get("validation") or {}, attribute.get("selectableValues")
+    if isinstance(value, samples.File):
+        most, size = rules.get("max"), len(value.content)
+        if most is not None and size > most:
+            return f"the field takes files of up to {most} bytes, and this one has {size}"
+        return None
     if options:
         known = {option["name"] for option in options}
         unknown = set(value if isinstance(value, list) else [value]) - known
@@ -111,13 +117,21 @@ class VirtualDevice:
         patient = next((e["key"] for e in self.model["entities"] if e["kind"] == "patient"), None)
         # Whose attributes each group of signals fills.
         self.owners = {
-            "status": self.profile["device"],
+            "status": self.profile.get("device"),
             "measurements": patient,
-            "summary": self.profile["session"],
+            "summary": self.profile.get("session"),
         }
         self.names = m.names(self.model)
         prefix = self.model["naming"]["prefix"]
         self.device, self.patient = f"{prefix}_virtual_001", f"{prefix}_virtual_patient"
+        self.has_device = "device" in self.profile
+        # The entry that makes a stopped run go on: its session, or the run itself.
+        self.kind = "usage-session" if self.has_device else "virtual-run"
+        self.run_name = self.device if self.has_device else f"{prefix}_virtual_run"
+
+    @property
+    def needs_mqtt(self):
+        return bool(self.profile["status"])
 
     # What to do
 
@@ -126,7 +140,7 @@ class VirtualDevice:
         return done and not self._unfinished()
 
     def _session_entries(self):
-        return [o for o in self.record["objects"] if o["kind"] == "usage-session"]
+        return [o for o in self.record["objects"] if o["kind"] == self.kind]
 
     def _unfinished(self):
         """The entry of a session that a stopped run left behind."""
@@ -140,14 +154,15 @@ class VirtualDevice:
             started = entry["id"] or self.clock() - parse(start) < ABANDONED
             if started and scenario not in (None, played):
                 raise BiotError(
-                    f"the {played} session of {start} is not finished. "
+                    f"the {played} {'session' if self.has_device else 'run'} of {start} is not "
+                    f"finished. "
                     f"Run simulate --apply without --scenario first"
                 )
             if started:
                 return entry["name"], True
         signals.scenario(self.profile, scenario)  # stops on an unknown name
         start = self.clock() - timedelta(minutes=self.profile["sessionMinutes"])
-        return f"{self.device} {iso(start)} {scenario or NORMAL}", False
+        return f"{self.run_name} {iso(start)} {scenario or NORMAL}", False
 
     def _played(self, name):
         """(simulator profile, start, end) of the session with this entry name."""
@@ -173,9 +188,14 @@ class VirtualDevice:
         self._prepare(chosen, {**templates, "patient": added}, start, end, name)
         mode, assigned, lines = self.profile["patient"], "", []
         if continued:
-            lines.append(f"continues the {name.split(' ')[2]} session that an earlier run began:")
+            what = (
+                "session that an earlier run" if self.has_device else "run that an earlier command"
+            )
+            lines.append(f"continues the {name.split(' ')[2]} {what} began:")
         if mode != "none":
             lines.append(f"patient {self.patient}, with an artificial name")
+        if not self.has_device:
+            return lines + self._describe_records(chosen)
         if mode == "assigned":
             assigned = ", assigned to that patient"
         lines.append(f"device {self.device}{assigned}")
@@ -193,9 +213,7 @@ class VirtualDevice:
             titles = {attribute["key"]: attribute["label"] for attribute in fields}
             shown = ", ".join(titles[signal["key"]] for signal in chosen["measurements"])
             lines.append(f"{rows} rows of measurements ({shown}) in one call per {BULK} rows")
-        for record in chosen["records"]:
-            label = self.entities[record["entity"]]["label"]
-            lines.append(f"{record.get('count', 1)} x {label}")
+        lines += self._describe_records(chosen)
         left_out = [
             attribute["label"]
             for group, role in GROUPS
@@ -205,6 +223,49 @@ class VirtualDevice:
         ]
         if left_out:
             lines.append(f"not sent, because it needs a real device: {', '.join(left_out)}")
+        return lines
+
+    def _describe_records(self, chosen):
+        lines, left_out, empty = [], [], []
+        for record in chosen["records"]:
+            entity, count = self.entities[record["entity"]], record.get("count", 1)
+            fields = {a["key"]: a for a in entity.get("attributes", [])}
+            files = [fields[s["key"]]["label"] for s in record["values"] if s.get("file")]
+            not_made = [
+                a
+                for a in fields.values()
+                if a["type"] in ("file", "image") and a["label"] not in files
+            ]
+            made = f", with an artificial file as {' and '.join(files)}" if files else ""
+            lines.append(f"{count} x {entity['label']}{made}")
+            for attribute in not_made:
+                group = empty if samples.extension(attribute) else left_out
+                group.append(f"{entity['label']}, {attribute['label']}")
+        if self.has_device:
+            return lines
+        if left_out:
+            lines.append(f"not sent, because it needs a real file: {'; '.join(left_out)}")
+        if empty:
+            lines.append(f"left empty, because it is optional: {'; '.join(empty)}")
+        return lines + self._describe_missing()
+
+    def _describe_missing(self):
+        """The records that this run cannot store, each with what it would have to point to."""
+        made = {record["entity"] for record in self.profile["records"]} | {"organization"}
+        if "patient" in self.entities:
+            made.add("patient")
+        lines = []
+        for key, entity in self.entities.items():
+            if entity["kind"] != "record" or key in made:
+                continue
+            to = next(
+                r["to"] for r in entity["references"] if r.get("required") and r["to"] not in made
+            )
+            target = self.entities[to]["label"] if to in self.entities else to.replace("-", " ")
+            lines.append(
+                f"no {entity['label']}, because it must point to a record of {target}, and this "
+                f"run makes none"
+            )
         return lines
 
     def run(self, scenario=None):
@@ -219,6 +280,14 @@ class VirtualDevice:
         patient = None
         if mode != "none":
             patient = self._patient(organization, templates["patient"], data["patient"])
+        if not self.has_device:
+            ids = {"organization": organization, "patient": patient}
+            self._records(data["records"], templates, ids)
+            done = self._note(self.kind, name, None, "verified", {"start": iso(start)})
+            done["readBack"] = sorted({key for key, _, _ in data["records"]})
+            self.store.save("deployment-record", self.record)
+            self.say("run: completed")
+            return name
         wearer = patient if mode == "assigned" else None
         self._device(organization, templates[self.profile["device"]], data["device"])
         if wearer:
@@ -245,27 +314,30 @@ class VirtualDevice:
     def _created(self):
         """Keys of the entities whose templates the virtual device uses, except the patient."""
         records = [record["entity"] for record in self.profile["records"]]
-        return [self.profile["device"], self.profile["session"], *records]
+        used = [self.profile["device"], self.profile["session"]] if self.has_device else []
+        return [*used, *records]
 
     def _prepare(self, chosen, templates, start, end, seed):
         """Everything that will be sent, except the ids that BioT gives."""
         moments, seconds = {"start": start, "end": end}, self.profile["sessionMinutes"] * 60
-        device, session = templates[self.profile["device"]], templates[self.profile["session"]]
         rows = self._rows(chosen, start, seed)
         data = {
             "patient": {},
-            "device": mandatory_values(device, self.device),
             "status": self._values("status", chosen["status"], seconds, seed, moments),
-            "session": mandatory_values(session, seed),
             "rows": rows,
             "summary": self._summary(chosen, rows, start, end, seed),
             "records": self._record_bodies(chosen, templates, moments, seed),
         }
         if self.profile["patient"] != "none":
             data["patient"] = mandatory_values(templates["patient"], self.patient)
-        sent = [
-            (device, data["status"]),
-            (session, data["summary"]),
+        sent = []
+        if self.has_device:
+            device = templates[self.profile["device"]]
+            session = templates[self.profile["session"]]
+            data["device"] = mandatory_values(device, self.device)
+            data["session"] = mandatory_values(session, seed)
+            sent = [(device, data["status"]), (session, data["summary"])]
+        sent += [
             *((templates["patient"], row) for row in rows.values()),
             *((templates[key], body) for key, _, body in data["records"]),
         ]
@@ -328,6 +400,8 @@ class VirtualDevice:
             if "at" in signal:
                 text = iso(moments[signal["at"]])
                 result[name] = text[:10] if attribute["type"] == "date" else text
+            elif signal.get("file"):
+                result[name] = samples.make(attribute, f"{group} {signal['key']}")
             else:
                 result[name] = signals.value(signal, attribute, seconds, seed)
             if attribute.get("unique"):
@@ -492,13 +566,14 @@ class VirtualDevice:
     def _open_session(self, name, start, continued):
         """The entry of this session, noted before anything is sent."""
         if continued:
-            self.say("continuing the session of an earlier run")
-            return find(self.record, "usage-session", name)
+            self.say(f"continuing the {'session' if self.has_device else 'run'} of an earlier run")
+            return find(self.record, self.kind, name)
         given_up = self._unfinished()
         if given_up:
             given_up["state"] = "mismatch"
-            given_up["readBack"] = ["given up after a day. If BioT shows it, end it there"]
-        return self._note("usage-session", name, None, "pending", {"start": iso(start)})
+            left = "If BioT shows it, end it there" if self.has_device else "Its records stay"
+            given_up["readBack"] = [f"given up after a day. {left}"]
+        return self._note(self.kind, name, None, "pending", {"start": iso(start)})
 
     def _find_session(self, start):
         """BioT keeps no name for a session. Ours is the one of this device with this start."""
@@ -609,7 +684,9 @@ class VirtualDevice:
 
     def _record_bodies(self, chosen, templates, moments, seed):
         """[(entity key, targets of its references, values)] of what the session leaves behind."""
-        targets = {"organization", "device", self.profile["device"], self.profile["session"]}
+        targets = {"organization"}
+        if self.has_device:
+            targets |= {"device", self.profile["device"], self.profile["session"]}
         if self.profile["patient"] != "none":
             targets.add("patient")
         result = []
@@ -618,8 +695,16 @@ class VirtualDevice:
             references = self._references(self.entities[key], targets)
             for number in range(1, record.get("count", 1) + 1):
                 stamp = "" if record.get("once") else f" {moments['start']:%y%m%d-%H%M%S}"
-                name = f"{key[:12]}{stamp} {number}"
+                name = f"{record.get('name', key[:12])}{stamp} {number}"
                 values = self._values(key, record["values"], number, seed, moments)
+                if m.is_shared({"entityType": "generic-entity", **templates[key]}):
+                    # A template of version 0.1.x: BioT 2.4.2 answers 500 for a unique value here.
+                    unique = {
+                        a["name"]
+                        for a in templates[key]["customAttributes"]
+                        if (a.get("validation") or {}).get("unique")
+                    }
+                    values = {k: v for k, v in values.items() if k not in unique}
                 given = {*references, *values}
                 values |= mandatory_values(templates[key], f"{seed}:{name}", given)
                 result.append((key, references, {"_name": name, **values}))
@@ -640,20 +725,44 @@ class VirtualDevice:
         if env is self.site:
             body["_ownerOrganization"] = {"id": organization}
         version = self.env.generic_entities(self.live)
-        base, filters = RECORDS.format(version), {"_name": {"eq": body["_name"]}}
-        if version == "v3":
-            path = search = f"{base}/{template['name']}"
-        elif version == "v1":
-            path, search = f"{base}/templates/{template['name']}", base
-            filters["_templateId"] = {"eq": template["id"]}
-        else:
-            raise BiotError("the records API does not answer, neither V3 nor V1")
+        path, search, filters = records_paths(version, template)
+        filters["_name"] = {"eq": body["_name"]}
 
         def existing(answer):
             found = env.search(search, filter=filters, limit=2)["data"]
             return self._only(found, f"the record {body['_name']}")
 
-        return self._create(env, "generic-entity", body["_name"], path, body, existing)
+        files = {k: v for k, v in body.items() if isinstance(v, samples.File)}
+        for name, file in files.items():
+            body[name] = {"id": self._file(env, f"{body['_name']} {name}", file)}
+        live = self._create(env, "generic-entity", body["_name"], path, body, existing)
+        for name, file in files.items():
+            self._check_file(env, f"{body['_name']} {name}", file)
+        return live
+
+    def _file(self, env, name, file):
+        """The id of this file in BioT. One that an earlier run stored is used again.
+
+        Nobody can delete a file, so its id is noted before anything else can go wrong.
+        """
+        entry = find(self.record, "file", name)
+        if entry and env.read_back(entry["id"], file.content) in ("there", "unattached"):
+            return entry["id"]
+        id_ = env.upload(file.name, file.mime, file.content)
+        self._note("file", name, id_, "pending", {"name": file.name, "size": len(file.content)})
+        self.say(f"file {file.name}: stored")
+        return id_
+
+    def _check_file(self, env, name, file):
+        """BioT shows a file only after its record is stored, so it is read back here."""
+        entry = find(self.record, "file", name)
+        if entry["state"] == "verified":
+            return
+        found = env.read_back(entry["id"], file.content)
+        if found != "there":
+            raise BiotError(f"the file {file.name} does not read back as it was sent ({found})")
+        body = {"name": file.name, "size": len(file.content)}
+        self._note("file", name, entry["id"], "verified", body)
 
     def _finish(self, entry, session, summary, end):
         start = parse(session["_startTime"])

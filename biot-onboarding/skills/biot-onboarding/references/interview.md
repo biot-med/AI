@@ -16,6 +16,8 @@ About 15 minutes. The result is a solution profile that the user has confirmed.
 - What does the product do, for whom, and where is it used?
 - Is it in development, in a study or on the market? In which markets?
 
+- What is the product: a physical device, an app that patients use, or an algorithm that analyses data? An algorithm that works on the data of the customer's own device belongs to that device.
+
 Then choose the blueprint. Run `blueprints` for the current list.
 
 | The product | Blueprint |
@@ -25,13 +27,25 @@ Then choose the blueprint. Run `blueprints` for the current list.
 | Staff of a clinic use it, and it stays there | `clinic-equipment` |
 | It tests samples or readings of many patients | `diagnostic-analyzer` |
 | It is an implant or part of a clinical study | `implant-study` |
+| It is an app that patients use, without hardware of its own | `patient-app` |
+| It is an algorithm that analyses an image, a signal or a report | `ai-algorithm` |
 
 Two may fit. Choose by who the data belongs to: the patient, the device or the study. Say which one you chose and why. Then run `blueprints <name>`, and read its choices to the user.
+
+For an algorithm, ask one more question: does it run in the customer's own cloud, in a BioT plugin, or is that not decided? Write the answer to `product.runsIn`. Then skip topics 2, 3 and 4, and ask these instead:
+
+- What goes in, such as an image, a signal or a report? Which file types, and how large is the largest file?
+- What comes out? For each result: the choices or the unit, and whether it has a confidence.
+- Who confirms a result, and what can they decide? The decision is a record of its own, so the original result stays as it was.
+
+BioT stores sessions and measurements only for a device. A product without one keeps everything in records.
+
+For an app, each installation counts as a device in BioT. Topics 2, 3 and 4 then ask about the installation, one use of the app and its readings. Speak of the app, not of a device.
 
 ## Topic 2: device types
 
 - Which device types are there? A phone app that only passes data on is not a device type.
-- How does each one reach the cloud: directly with MQTT, through a gateway app, with file upload, or not decided?
+- How does each one reach the cloud: directly with MQTT, through a gateway app, with file upload, by calling the BioT API itself, or not decided?
 - What does the device report about itself, such as battery, firmware or errors?
 - What is set from the cloud? For each setting: the unit, the smallest and the largest value. The blueprint's ranges are examples, so check each one.
 - Which commands does it receive? Which alerts does it raise? Read the blueprint's alerts to the user too, the ones about a patient included, and remove what they do not want.

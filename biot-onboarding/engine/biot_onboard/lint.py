@@ -240,6 +240,29 @@ def parent_device(ctx):
                 )
 
 
+@rule("measurement-device")
+def measurement_device(ctx):
+    if m.has_device(ctx.model):
+        return
+    for _, attribute, where in ctx.attributes():
+        if attribute.get("role") == "measurement":
+            yield "warning", where, (
+                "BioT stores a measurement only in a session of a device, and this model has no "
+                "device. Put the value in a record, or add a device type with a session"
+            )
+
+
+@rule("device-session")
+def device_session(ctx):
+    kinds = {entity["kind"] for entity in ctx.model["entities"]}
+    if "device" in kinds and "session" not in kinds:
+        first = next(e for e in ctx.model["entities"] if e["kind"] == "device")
+        yield "warning", first["key"], (
+            "First data arrives in a session, and this model has none. Add a session for this "
+            "device, or the virtual device cannot send first data"
+        )
+
+
 @rule("reference-targets")
 def reference_targets(ctx):
     for entity in ctx.model["entities"]:
@@ -314,6 +337,16 @@ def unique_placement(ctx):
                 )
 
 
+@rule("unique-shared")
+def unique_shared(ctx):
+    for entity, attribute, where in ctx.attributes():
+        if attribute.get("unique") and entity.get("scope") == "global":
+            yield "warning", where, (
+                "BioT 2.4.2 cannot store a shared record with a unique field, so this one is "
+                "created without uniqueness. Your software has to keep the values apart"
+            )
+
+
 @rule("option-lists")
 def option_lists(ctx):
     for _, attribute, where in ctx.attributes():
@@ -372,7 +405,7 @@ def file_limits(ctx):
             version = ctx.capabilities.get("biotVersion")
             if version and not m.limits_file_types(ctx.capabilities):
                 yield "warning", where, (
-                    f"BioT {version} accepts every file type here. Your device or app has to "
+                    f"BioT {version} accepts every file type here. Your software has to "
                     f"check the type. BioT checks it from 2.4.4 on"
                 )
 

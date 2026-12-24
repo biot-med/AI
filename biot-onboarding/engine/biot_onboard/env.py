@@ -36,6 +36,8 @@ TIMEOUT = 150
 PAGE_SIZE = 100
 # A change of a large Patient template can take two minutes behind a 504.
 READ_BACK_WAITS = (0, 2, 5, 10, 20, 30, 60)
+FILES = "/file/v1/files"
+UPLOAD_ATTEMPTS = 3
 PORTALS = {"manufacturer": "MANUFACTURER_PORTAL", "organization": "ORGANIZATION_PORTAL"}
 
 
@@ -145,6 +147,21 @@ class ExistingEnvironment:
             os.replace(temporary, path)
 
 
+def records_paths(version, template):
+    """(path to create records of this template, path to search them, filter for the search)."""
+    base = f"/generic-entity/{version}/generic-entities"
+    if version == "v3":
+        return f"{base}/{template['name']}", f"{base}/{template['name']}", {}
+    if version == "v1":
+        by_template = {"_templateId": {"eq": template["id"]}}
+        return f"{base}/templates/{template['name']}", base, by_template
+    raise BiotError("the records API does not answer, neither V3 nor V1")
+
+
+def _has_message(answer):
+    return isinstance(answer, dict) and bool(answer.get("message"))
+
+
 def search_path(path, **request):
     return f"{path}?searchRequest={urllib.parse.quote(json.dumps(request))}"
 
@@ -199,6 +216,25 @@ class Environment:
             answer = "the proxy answered, not BioT"
         return status, answer, retry_after
 
+    def _storage(self, method, url, content=None, mime=None):
+        """(status, bytes) of a signed link. The link is a secret, so no message shows it.
+
+        It leads to the file storage and not to BioT, so the token stays out.
+        """
+        parts = urllib.parse.urlparse(url)
+        local = parts.hostname in ("localhost", "127.0.0.1") and self.url.startswith("http://")
+        if parts.scheme != "https" and not local:
+            raise BiotError("BioT gave a file link that is not protected, so it is not used")
+        headers = {"User-Agent": USER_AGENT, **({"Content-Type": mime} if mime else {})}
+        request = urllib.request.Request(url, data=content, headers=headers, method=method)
+        try:
+            with self._opener.open(request, timeout=TIMEOUT) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, b""
+        except (OSError, http.client.HTTPException):
+            return 0, b""
+
     def _call(self, method, path, body=None):
         """One request. Waits when rate limited, and signs in again once when the token expired.
 
@@ -240,6 +276,53 @@ class Environment:
             )
         self._token = answer["accessJwt"]["token"]
         self._provider.save_token(self._token, answer["accessJwt"].get("expiration"))
+
+    # Files
+
+    def upload(self, name, mime, content):
+        """Store a file and return its id. BioT shows it only when an entity refers to it.
+
+        A first call that gets no answer leaves at most an empty entry without a file, which
+        nothing refers to. So this call, unlike the others, is simply sent again.
+        """
+        for _ in range(UPLOAD_ATTEMPTS):
+            body = {"name": name, "mimeType": mime}
+            _, place = self.write("POST", f"{FILES}/upload", body, lambda answer: answer or {})
+            if place.get("id") and place.get("signedUrl"):
+                break
+            self._sleep(2)
+        else:
+            raise WriteUnclear("BioT gave no place for the file. Run the command again")
+        for wait in (2, 5, 0):
+            status, _ = self._storage("PUT", place["signedUrl"], content, mime)
+            if 200 <= status < 300:
+                break
+            self._sleep(wait)
+        else:
+            raise BiotError(f"the file storage did not take {name} ({status}). Run again")
+        return place["id"]
+
+    def read_back(self, id_, content):
+        """Whether BioT holds this file: there, missing, damaged, or unattached (seen live: 409
+        until an entity refers to it). Stops when it cannot tell."""
+        path = f"{FILES}/{id_}/download"
+        for wait in (2, 5, 10, 0):
+            status, answer = self.try_get(path)
+            if status == 404:
+                return "missing"
+            if status == 409 and (answer or {}).get("code") == "ENTITY_NOT_ATTACHED_TO_FILE":
+                return "unattached"
+            if status == 200:
+                # Without a link, BioT still scans the file. The entry is there, and that has to do.
+                if not answer.get("signedUrl"):
+                    return "there"
+                status, found = self._storage("GET", answer["signedUrl"])
+                if status == 200:
+                    return "there" if found == content else "damaged"
+            elif 400 <= status < 500:
+                raise ApiError("GET", path, status, answer)
+            self._sleep(wait)
+        raise BiotError(f"BioT stored the file but does not show it now ({status}). Run again")
 
     # Reads
 
@@ -348,7 +431,8 @@ class Environment:
                 live = None
             if live is not None:
                 return status, live
+        said = f" ({answer['message']})" if clear is None and _has_message(answer) else ""
         raise WriteUnclear(
-            f"{method} {path} answered {status} and a read does not show the change. "
+            f"{method} {path} answered {status}{said} and a read does not show the change. "
             f"Run the command again: it reads first and continues from there"
         )

@@ -305,6 +305,9 @@ function progress(...actions) {
 const reached = (id) => Boolean(app.state.milestones.find((m) => m.id === id)?.reachedAt);
 const visited = (id) => Boolean(sessionStorage.getItem(`${STEP}-${id}`));
 const plannedOnce = () => Boolean(app.state.plan);
+// A model without measurements reaches M7 without any data, so M6 has to be there too.
+const dataSent = () => reached("M6") && reached("M7");
+const modelApplied = () => app.state.objects.some((o) => o.kind === "template");
 const errors = () => (app.seen?.findings || []).filter((f) => f.level === "error");
 
 const STEPS = [
@@ -313,7 +316,7 @@ const STEPS = [
   { id: "model", title: "Data model", draw: drawModel, done: () => app.profile && !errors().length && !app.problem && (visited("launch") || plannedOnce()), needs: () => !app.profile && "Describe your product first" },
   { id: "launch", title: "Launch", draw: drawLaunch, done: () => app.profile && (visited("apply") || plannedOnce()), needs: () => !app.profile && "Describe your product first" },
   { id: "apply", title: "Review and apply", draw: drawApply, done: () => reached("M2") && app.state.plan?.current && !app.state.plan.actions.some((a) => a.kind === "conflict"), needs: () => (!app.profile && "Describe your product first") || (!reached("M1") && "Connect first") },
-  { id: "data", title: "First data", draw: drawData, done: () => reached("M7"), needs: () => !reached("M2") && "Apply the data model first" },
+  { id: "data", title: "First data", draw: drawData, done: () => dataSent(), needs: () => !reached("M2") && "Apply the data model first" },
   { id: "golive", title: "Extend and go live", draw: drawGoLive, done: () => reached("M12"), needs: () => !app.profile && "Describe your product first" },
 ];
 
@@ -494,7 +497,7 @@ function drawProduct() {
     prefix: profile?.naming.prefix || "",
     displayPrefix: profile?.naming.displayPrefix || "",
     shared: profile?.environment?.shared || false,
-    patients: profile ? profile.people.patients : null,
+    patients: profile ? profile.people.patients : true,
     ownPrefix: Boolean(profile),
   });
   if (fixed) Object.assign(draft, { blueprint: profile.blueprint, ...profile.naming });
@@ -506,11 +509,12 @@ function drawProduct() {
     touch();
     draft.name = value;
     if (draft.ownPrefix) return;
-    draft.prefix = prefix.value = M.slug(value).replaceAll("_", "").slice(0, 8);
+    draft.prefix = prefix.value = M.slug(value.replace(/^[^a-z]+/i, "")).replaceAll("_", "").slice(0, 8);
     draft.displayPrefix = display.value = value.trim().slice(0, 24);
     refresh();
   };
   const switched = () => profile && draft.blueprint !== profile.blueprint;
+  const usual = () => app.blueprints.find((b) => b.name === draft.blueprint)?.patients;
 
   const submit = async () => {
     const missing = [
@@ -531,9 +535,11 @@ function drawProduct() {
       if (profile.people.restrictedPersonas) next.people = { restrictedPersonas: profile.people.restrictedPersonas };
     }
     Object.assign(next, { product, naming: { prefix: draft.prefix, displayPrefix: draft.displayPrefix.trim() }, environment: { shared: draft.shared } });
-    if (profile && !switched() && draft.patients !== profile.people.patients) {
+    const before = profile && !switched() ? profile.people.patients : usual();
+    if (draft.patients !== before) {
       const start = { schemaVersion: 1, blueprint: next.blueprint, product, naming: next.naming, people: { patients: true } };
-      next = M.setPatients(next, draft.patients, (await call("/api/look", start)).profile);
+      const full = (await call("/api/look", start)).profile;
+      next = M.setPatients(profile && !switched() ? next : { ...full, ...next, people: { ...full.people, ...next.people } }, draft.patients, full);
     }
     const seen = await saveProfile(next);
     Object.assign(app, { seen, profile: seen.profile, problem: null, saving: false });
@@ -547,7 +553,7 @@ function drawProduct() {
     h("fieldset", { class: "choices", disabled: fixed },
       h("legend", {}, "Which one is closest?"),
       app.blueprints.map((b) => h("label", { class: "choice" },
-        h("input", { type: "radio", name: "blueprint", value: b.name, checked: b.name === draft.blueprint, onchange: () => { touch(); draft.blueprint = b.name; refresh(); } }),
+        h("input", { type: "radio", name: "blueprint", value: b.name, checked: b.name === draft.blueprint, onchange: () => { touch(); draft.blueprint = b.name; draft.patients = b.patients; draw({ keep: true }); } }),
         h("span", {}, h("strong", {}, b.title), h("span", { class: "choice-text" }, b.summary), h("span", { class: "choice-fits" }, `Fits: ${b.fits.map((fit, i) => (i ? fit[0].toLowerCase() + fit.slice(1) : fit)).join("; ")}.`))))),
     live("div", {}, () => switched() && note("warning", "Your data model starts again", h("p", {}, "Another starting point replaces the changes you made to the data model."))),
     h("section", { class: "form" },
@@ -558,11 +564,11 @@ function drawProduct() {
         field("What does it do, and for whom?", area(draft.purpose, set("purpose"), { rows: 2 }), { wide: true }),
         field("Where is it used?", input(draft.careSetting, set("careSetting"), { placeholder: "At home, in a clinic" })),
         field("Markets", input(draft.markets, set("markets"), { placeholder: "US, EU" }), { hint: "Separate them with commas." })),
-      profile && !switched() && tick("BioT stores patients for this product", draft.patients, set("patients"),
-        { hint: "Without patients, measurements, patient alerts and records about a patient leave the model.", disabled: fixed }),
+      tick("BioT stores patients for this product", draft.patients, set("patients"),
+        { hint: "Clear this if you keep the identity of people out of BioT. Measurements, patient alerts and records that only make sense with a patient then leave the model.", disabled: fixed }),
       live("div", {}, () => profile && !switched() && draft.patients !== profile.people.patients && note("warning", null, h("p", {}, draft.patients
         ? "The patient's fields, measurements, alerts and records of the starting point come back. Your other records stay."
-        : "This removes the patient's fields, measurements, alerts and every record that needs a patient, also the ones you added or changed.")))),
+        : "This removes the patient's fields, measurements, alerts and every record that needs only a patient, also the ones you added or changed.")))),
     h("section", { class: "form permanent" },
       h("h2", {}, "Names"),
       h("p", {}, fixed ? "Your data model is in the environment, so the starting point and these names stay as they are." : "Every name in BioT starts with these. They cannot change after you apply the data model."),
@@ -697,7 +703,7 @@ function entityEditor(entity) {
   const node = () => document.querySelector(`[data-node="${item.key}"]`);
   const rename = (label) => {
     const element = node();
-    M.renameEntity(app.profile, entity, label);
+    M.renameEntity(app.profile, entity, label, modelApplied());
     app.selected = item.key;
     element.dataset.node = item.key;
     element.querySelector("strong").textContent = label;
@@ -745,7 +751,7 @@ function fieldTable(entity) {
     };
     return [
       h("tr", {},
-        h("td", {}, input(f.label, (value) => { M.renameField(app.profile, entity, f, value); changed(); }, { maxlength: 36, "aria-label": "Field name" }),
+        h("td", {}, input(f.label, (value) => { M.renameField(app.profile, entity, f, value, modelApplied()); changed(); }, { maxlength: 36, "aria-label": "Field name" }),
           live("small", { class: "platform-name" }, () => app.seen?.names[`${entity.item.key}.${f.key}`] || "")),
         shape.roles.length > 1 && h("td", {}, select(f.role, shape.roles.map((role) => [role, M.ROLES[role]]), (value) => { M.setRole(app.profile, entity, f, value); redraw(); }, { "aria-label": `Purpose of ${f.label}` })),
         h("td", {}, select(f.type, Object.entries(M.TYPES), (value) => { M.setType(f, value); redraw(); }, { "aria-label": `Type of ${f.label}` })),
@@ -790,32 +796,50 @@ function fieldTable(entity) {
 
 function referenceTable(entity) {
   const record = entity.item;
-  const targets = M.entities(app.profile)
-    .filter((e) => ["patient", "device", "session", "record", "organization-user", "caregiver"].includes(e.kind) && e.item !== record)
-    .map((e) => [e.item.key, e.item.label]);
+  const targets = M.linkTargets(app.profile, record).map(({ key, label }) => [key, label]);
   const references = record.references || (record.references = []);
   const redraw = () => { changed(); draw({ keep: true }); };
   return [
     h("h3", {}, "Belongs to"),
     references.map((reference) => h("div", { class: "reference" },
       select(reference.to, targets, (value) => {
-        reference.to = value;
-        reference.label = targets.find(([key]) => key === value)[1].slice(0, 36).trim();
-        delete reference.reverseLabel;
+        M.setTarget(app.profile, record, reference, value);
         redraw();
       }, { "aria-label": "Belongs to" }),
       tick("Required", reference.required, (value) => { reference.required = value; changed(); }),
       h("button", { type: "button", class: "remove", "aria-label": `Remove the link to ${reference.label}`, onclick: () => { references.splice(references.indexOf(reference), 1); redraw(); } }, icon("cross")))),
     targets.length > 0 && h("button", { type: "button", class: "add", onclick: () => {
-      const [to, label] = targets.find(([key]) => !references.some((r) => r.to === key)) || targets[0];
-      references.push({ key: M.slug(`${label} link`, [...references, ...(record.attributes || [])].map((r) => r.key)), label: label.slice(0, 36).trim(), to, required: false });
+      M.addReference(app.profile, record);
       redraw();
     } }, icon("plus"), "Add a link"),
   ];
 }
 
-function findingsPanel() {
+// One line for each message, with every place that it is about.
+function findingList(found) {
   const all = M.entities(app.profile);
+  const lines = new Map();
+  for (const f of found) {
+    const [key, name] = f.where.split(/[./ ]/);
+    const entity = all.find((e) => e.item.key === key);
+    const part = entity && [...M.fields(app.profile, entity), ...(entity.item.references || [])]
+      .find((p) => p.key === name || app.seen?.names[`${key}.${p.key}`] === name);
+    if (!lines.has(f.message)) lines.set(f.message, new Map());
+    const places = lines.get(f.message);
+    const place = entity ? key : f.where;
+    if (!places.has(place)) places.set(place, { entity, parts: [] });
+    if (part) places.get(place).parts.push(part.label);
+  }
+  const open = (key) => { app.selected = key; if (app.step === "model") choose(key); else go("model"); };
+  return h("ul", {}, [...lines].map(([message, places]) => h("li", {},
+    [...places].map(([place, { entity, parts }], index) => [
+      index > 0 && ", ",
+      entity ? h("button", { type: "button", class: "link", onclick: () => open(place) }, entity.item.label) : place,
+      parts.length > 0 && ` (${parts.join(", ")})`]),
+    `: ${message}`)));
+}
+
+function findingsPanel() {
   return live("section", { class: "findings", "aria-live": "polite" }, () => {
     if (app.problem) return note("error", "This change is not saved yet", h("p", {}, app.problem));
     const findings = app.seen?.findings || [];
@@ -823,11 +847,7 @@ function findingsPanel() {
     return ["error", "warning", "info"].map((level) => {
       const found = findings.filter((f) => f.level === level);
       const title = { error: "Correct before you continue", warning: "Worth a second look", info: "Good to know" }[level];
-      return found.length > 0 && note(level, title, h("ul", {}, found.map((f) => {
-        const key = f.where.split(/[./ ]/)[0];
-        const entity = all.find((e) => e.item.key === key);
-        return h("li", {}, entity ? [h("button", { type: "button", class: "link", onclick: () => choose(key) }, entity.item.label), ": "] : `${f.where}: `, f.message);
-      })));
+      return found.length > 0 && note(level, title, findingList(found));
     });
   });
 }
@@ -889,7 +909,7 @@ const VIEWS = { list: "list", expand: "detail page", preview: "preview" };
 function actionTitle(action) {
   const [portal, name, view] = action.target.split("/");
   const { naming } = app.profile;
-  const label = (code) => app.seen.entities.find((e) => `${naming.prefix}_${e.key}` === code)?.label || code;
+  const label = (code) => app.seen.entities.find((e) => `${naming.prefix}_${e.concept || e.key}` === code)?.label || code;
   if (view) return `${label(name)} ${VIEWS[view] || view} in the ${PORTALS[portal] || portal}`;
   return action.target === "patient" ? "Patient template" : action.body?.displayName || label(action.target);
 }
@@ -949,17 +969,19 @@ function drawApply() {
   return [...top,
     applied
       ? note("done", reached("M2") ? "Your data model is in the environment" : "Nothing is left to change", h("p", {}, "Every template, field and view of your model is there."), h("div", { class: "actions" }, compare(), !reached("M2") && button("Check the result", () => run("verify"), { kind: "primary" })))
-      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
+      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched || kinds("skip").length ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
     later.length > 0 && note("error", "This cannot change any more", h("p", {}, "It is in the environment already, and BioT keeps the type, purpose, personal data mark, limits and choices of a field for good. Set it back in “Data model”, or add a new field in its place.")),
     foreign.length > 0 && note("error", "Something with the same name is in the way", h("p", {}, "This project did not create it, so the wizard does not touch it. ", app.state.objects.some((o) => o.kind === "template") ? "Change the name of your field, or ask the owner of the environment." : "Choose another prefix in “Your product”, or ask the owner of the environment.")),
-    wrong.length > 0 && note("error", "The data model has errors", h("ul", {}, wrong.map((f) => h("li", {}, `${f.where}: ${f.message}`)))),
-    unsure.length > 0 && note("warning", "Worth a second look before you apply", h("ul", {}, unsure.map((f) => h("li", {}, `${f.where}: ${f.message}`)))),
+    wrong.length > 0 && note("error", "The data model has errors", findingList(wrong)),
+    unsure.length > 0 && note("warning", "Worth a second look before you apply", findingList(unsure)),
     actionGroup("What does not fit", null, conflicts),
     actionGroup("New templates", null, kinds("create_template")),
     actionGroup("Added to your templates", null, joined),
     actionGroup("Patient template", "BioT has one Patient template for the whole environment. Your fields are added to it, and what is there stays as it is.", patient),
     plan.reuseProposals.length > 0 && patient.length > 0 && note("info", "The Patient template has similar fields already",
-      h("ul", {}, plan.reuseProposals.map((p) => h("li", {}, h("code", {}, p.existing), " could take the place of ", h("code", {}, p.attribute), ". Ask your BioT contact before you share a field with another project.")))),
+      h("ul", {}, [...new Set(plan.reuseProposals.map((p) => p.attribute))].map((name) => h("li", {}, h("code", {}, name), ": ",
+        plan.reuseProposals.filter((p) => p.attribute === name).map((p, i) => [i > 0 && ", ", h("code", {}, p.existing)])))),
+      h("p", {}, "You could use one of these in place of your own field. Ask your BioT contact before you share a field with another project.")),
     actionGroup("Portal pages", null, kinds("configure_view")),
     actionGroup("For you to do in the BioT Console", "This environment cannot set portal pages for you. Follow these steps, then confirm below.", after),
     after.length > 0 && !reached("M8") && applied && h("div", { class: "actions" }, button("I have set the portal pages", () => run("confirm", { milestone: "M8", note: "set by hand" }))),
@@ -1010,20 +1032,22 @@ function organizationForm() {
 function drawData() {
   const { login, objects, preview } = app.state;
   const organization = objects.find((o) => o.kind === "organization" && o.state === "verified");
-  const sent = reached("M7") || (reached("M6") && !(app.profile.measurements || []).length);
+  const sent = dataSent();
+  const measured = (app.profile.measurements || []).length > 0;
+  const { patients } = app.profile.people;
   const again = sent;
   const ready = organization && login.organization && !app.sticky.otherSiteLogin;
   const wait = (text) => h("p", { class: "muted" }, text);
   const results = app.state.milestones.filter((m) => ["M3", "M4", "M5", "M6", "M7"].includes(m.id));
   return [
-    heading("Send first data", "A virtual device plays your product: it registers, reports its status, and sends a session with measurements. No hardware is needed."),
+    heading("Send first data", `A virtual device plays your product: it registers, reports its status, and sends a session${measured ? " with measurements" : ""}. No hardware is needed.`),
     app.state.readOnly && note("info", null, h("p", {}, "This wizard was started read-only. You can look at this step, but nothing is created or sent.")),
     part(1, "An organization for the test", organization,
       organization ? h("p", {}, h("strong", {}, organization.name), " is ready.") : organizationForm(),
       progress("organization")),
     part(2, "The administrator's login", ready,
-      ready ? [h("p", {}, "It is saved. The virtual device's patient is created with it."), h("div", { class: "actions" }, button("Use another login", () => { app.sticky.otherSiteLogin = true; draw({ keep: true }); }))]
-        : organization ? [h("p", {}, "Open the invitation email, set a password, and enter both here. A manufacturer login may not create patients."), loginForm("organization", { action: "Save the login", after: async () => { await load(); draw(); } })]
+      ready ? [h("p", {}, patients ? "It is saved. The virtual device's patient is created with it." : "It is saved."), h("div", { class: "actions" }, button("Use another login", () => { app.sticky.otherSiteLogin = true; draw({ keep: true }); }))]
+        : organization ? [h("p", {}, `Open the invitation email, set a password, and enter both here.${patients ? " A manufacturer login may not create patients." : ""}`), loginForm("organization", { action: "Save the login", after: async () => { await load(); draw(); } })]
           : wait("This comes after the organization.")),
     part(3, "The virtual device", sent,
       !ready ? wait("This comes after the login.")
@@ -1031,10 +1055,10 @@ function drawData() {
           h("p", {}, "Status messages use MQTT, which needs one small library, paho-mqtt. It is installed from the Python package index into ", h("code", {}, "~/.biot/python"), " and changes nothing else."),
           h("div", { class: "actions" }, button("Install it", () => run("mqtt", { confirmed: true }), { kind: "primary" }))]
           : [
-            sent && !preview && note("done", "First data is in your environment", h("p", {}, "Open the Organization Portal with the administrator's login to see the device, its session and the charts.")),
+            sent && !preview && note("done", "First data is in your environment", h("p", {}, `Open the Organization Portal with the administrator's login to see the device${measured ? ", its session and the charts" : " and its session"}.`)),
             preview
               ? [h("p", {}, "This will be sent to ", h("strong", {}, new URL(login.address).host), ":"), h("ul", { class: "sends" }, preview.lines.map((line) => h("li", {}, line))),
-                h("p", { class: "muted" }, "Stored measurements cannot be deleted. They belong only to the artificial patient."),
+                measured && h("p", { class: "muted" }, "Stored measurements cannot be deleted. They belong only to the artificial patient."),
                 h("div", { class: "actions" }, button("Send first data", () => run("simulate", { confirmed: true, preview: preview.id }), { kind: "primary" }))]
               : h("div", { class: "actions" }, button(sent ? "Prepare another session" : "Show what will be sent", () => run("preview", { again }), { kind: sent ? "secondary" : "primary" }))],
       progress("preview", "simulate", "mqtt", "verify")),

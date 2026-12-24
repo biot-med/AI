@@ -119,6 +119,10 @@
         "key": {
           "$ref": "neutral-model.json#/$defs/key"
         },
+        "unit": {
+          "type": "string",
+          "description": "The unit these numbers are in. The engine takes it from the blueprint"
+        },
         "mean": {
           "type": "number"
         },

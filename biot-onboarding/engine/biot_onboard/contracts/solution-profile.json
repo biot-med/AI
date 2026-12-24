@@ -112,6 +112,9 @@
                     "$ref": "neutral-model.json#/$defs/attribute"
                   }
                 },
+                "concept": {
+                  "$ref": "neutral-model.json#/$defs/key"
+                },
                 "description": {
                   "type": "string",
                   "minLength": 1,
@@ -143,6 +146,9 @@
                     "$ref": "neutral-model.json#/$defs/attribute"
                   }
                 },
+                "concept": {
+                  "$ref": "neutral-model.json#/$defs/key"
+                },
                 "description": {
                   "type": "string",
                   "minLength": 1,
@@ -154,6 +160,9 @@
               ],
               "additionalProperties": false
             }
+          },
+          "concept": {
+            "$ref": "neutral-model.json#/$defs/key"
           },
           "description": {
             "type": "string",
@@ -185,6 +194,9 @@
             "items": {
               "$ref": "neutral-model.json#/$defs/attribute"
             }
+          },
+          "concept": {
+            "$ref": "neutral-model.json#/$defs/key"
           },
           "description": {
             "type": "string",
@@ -219,6 +231,9 @@
             }
           },
           "of": {
+            "$ref": "neutral-model.json#/$defs/key"
+          },
+          "concept": {
             "$ref": "neutral-model.json#/$defs/key"
           },
           "description": {
@@ -270,6 +285,9 @@
                   "$ref": "neutral-model.json#/$defs/attribute"
                 }
               },
+              "concept": {
+                "$ref": "neutral-model.json#/$defs/key"
+              },
               "description": {
                 "type": "string",
                 "minLength": 1,
@@ -300,6 +318,9 @@
                 "items": {
                   "$ref": "neutral-model.json#/$defs/attribute"
                 }
+              },
+              "concept": {
+                "$ref": "neutral-model.json#/$defs/key"
               },
               "description": {
                 "type": "string",
@@ -370,6 +391,9 @@
             "items": {
               "$ref": "neutral-model.json#/$defs/reference"
             }
+          },
+          "concept": {
+            "$ref": "neutral-model.json#/$defs/key"
           },
           "description": {
             "type": "string",

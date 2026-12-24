@@ -217,6 +217,23 @@ class Handover:
     def _terms(self):
         return [entity for entity in self.model["entities"] if entity["kind"] != "patient"]
 
+    def _finding_lines(self):
+        """One line for each message, with every place that it is about, as people know it."""
+        lines = {}
+        for finding in self.findings:
+            key, _, name = finding["where"].partition(".")
+            place, entity = finding["where"], self.entities.get(key)
+            if entity:
+                known = {self.names[key, part["key"]]: part for part in m.members(entity)}
+                known |= {part["key"]: part for part in m.members(entity)}
+                label = known.get(name, {}).get("label", name)
+                place = f"{entity['label']}, {label}" if label else entity["label"]
+            lines.setdefault((finding["level"], finding["message"]), []).append(place)
+        return [
+            f"{level.title()}, {'; '.join(dict.fromkeys(places))}: {message}"
+            for (level, message), places in lines.items()
+        ]
+
     def _assumptions(self):
         add_ons = self.profile.get("addOns", {})
         result = [
@@ -250,9 +267,10 @@ class Handover:
         return result
 
     def _users(self):
+        manages = "users, the patients" if self.of_kind("patient") else "users"
         rows = [
             ("Manufacturer admin", "Manages the whole system: devices, templates, organizations"),
-            ("Organization admin", "Manages the users, the patients and the devices of a clinic"),
+            ("Organization admin", f"Manages the {manages} and the devices of an organization"),
         ]
         for entity in self.of_kind("organization-user", "caregiver"):
             rows.append((entity["label"], entity.get("description", KINDS[entity["kind"]])))
@@ -482,10 +500,7 @@ class Handover:
             "## Reasons for a guided onboarding",
             bullets(self.flags, "None. The self-paced path fits."),
             "## Lint result",
-            bullets(
-                (f"{f['level'].title()}, {f['where']}: {f['message']}" for f in self.findings),
-                "No findings.",
-            ),
+            bullets(self._finding_lines(), "No findings."),
             "## Plan",
             self._plan_lines(plan),
             "## Choices that cannot change later",

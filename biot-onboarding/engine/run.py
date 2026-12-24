@@ -17,7 +17,10 @@ def main():
         for name in NEWER:
             found = shutil.which(name)
             if found:
-                return subprocess.call([found, os.path.abspath(__file__)] + sys.argv[1:])
+                command = [found, os.path.abspath(__file__)] + sys.argv[1:]
+                if os.name == "posix":  # one process, so that stopping it stops the wizard
+                    os.execv(found, command)
+                return subprocess.call(command)
         sys.stderr.write("Stopped: BioT onboarding needs Python 3.10 or later\n")
         return 2
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

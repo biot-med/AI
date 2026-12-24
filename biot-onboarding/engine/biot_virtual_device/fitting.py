@@ -21,6 +21,13 @@ def _suits(signal, attribute):
     """Whether BioT would take this signal's value for the attribute."""
     kind = attribute["type"]
     if kind in NUMBERS:
+        if signal.get("unit", attribute.get("unit", "")) != attribute.get("unit", ""):
+            return False  # the customer made something else of this field
+        usual = signal.get("mean", signal.get("start"))
+        if usual is not None and "range" in attribute:
+            low, high = attribute["range"]
+            if not low <= usual <= high:
+                return False
         text = isinstance(signal.get("value"), (str, bool))
         return not text and any(k in signal for k in ("value", "mean", "start", "of"))
     if kind in ("date", "date_time"):
@@ -117,14 +124,19 @@ def fit_simulator(simulator, model):
         name: _group(simulator.get(name, []), _attributes(owners[name], role))
         for name, role in GROUPS
     }
+    taken = _attributes(patient_entity)
     measured = {
-        signal["key"]
+        signal["key"]: taken[signal["key"]].get("unit", "")
         for signal in fitted["measurements"]
-        if _attributes(patient_entity)[signal["key"]]["type"] in NUMBERS
+        if taken[signal["key"]]["type"] in NUMBERS
     }
     summary = _attributes(entities[session])
     fitted["summary"] = [
-        _made_up(summary[s["key"]]) if "of" in s and s["of"] not in measured else s
+        (
+            _made_up(summary[s["key"]])
+            if "of" in s and measured.get(s["of"]) != summary[s["key"]].get("unit", "")
+            else s
+        )
         for s in fitted["summary"]
     ]
     patient = simulator.get("patient", "assigned")

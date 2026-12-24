@@ -70,6 +70,12 @@
         "key": {
           "$ref": "#/$defs/key"
         },
+        "concept": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 24,
+          "description": "Word for the platform name, instead of the key. The key stays, so that a renamed part of a blueprint keeps its views, queries and test data."
+        },
         "label": {
           "type": "string",
           "minLength": 1,
@@ -231,6 +237,12 @@
       "properties": {
         "key": {
           "$ref": "#/$defs/key"
+        },
+        "concept": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 24,
+          "description": "Word for the platform name, instead of the key. The key stays, so that a renamed part of a blueprint keeps its views, queries and test data."
         },
         "kind": {
           "enum": [

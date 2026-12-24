@@ -6,11 +6,12 @@ Reads only the project folder. Sends nothing (OB-28). People finish and approve 
 import json
 from datetime import datetime, timezone
 
-from biot_onboard import blueprint, verify
+from biot_onboard import access, blueprint, verify
 from biot_onboard import model as m
 from biot_onboard.lint import permanent_choices
 from biot_onboard.plan import keep_names
 from biot_onboard.profile import complexity_flags
+from biot_onboard.record import find
 
 FOLDER = "handover"
 DOCS = "https://docs.biot-med.com/docs"
@@ -176,6 +177,11 @@ class Handover:
                     f"the app?",
                     "How does the app sign in: as its installation, or as the patient?",
                 ]
+        questions += [
+            f"Who sets the access rule for the {role['label']}? Until then it can change data"
+            for role in access.view_only(self.model)
+            if self.record and not self._limited(role)
+        ]
         if self.is_algorithm and self.runs_in == "undecided":
             questions.append("Where does the algorithm run: in your own cloud or in a BioT plugin?")
         return questions
@@ -230,7 +236,7 @@ class Handover:
             "## 9. Templates (ERD)",
             "The diagram shows the entities and how they refer to each other. Every attribute is "
             "listed in [data-model.md](data-model.md). It is the customer's responsibility to "
-            "define the access control rules for these templates. See "
+            "complete the access control rules for these templates and to test them. See "
             f"{link('attribute-based-access-control')}.",
             f"```mermaid\n{self.erd().rstrip()}\n```",
             "## 10. Open questions",
@@ -296,22 +302,48 @@ class Handover:
             result.append("No integration with another system is part of the launch.")
         return result
 
+    def _limited(self, role):
+        """Whether the access rule of this role was there when the project last looked."""
+        name = access.rule_id(m.template_name(self.model, role))
+        actions = (self.plan or {}).get("actions", [])
+        planned = next((a["kind"] for a in actions if a["target"] == name), None)
+        entry = find(self.record, "access-rule", name) if self.record else None
+        if entry:
+            return entry["state"] == "verified" and planned != "manual_rule"
+        return bool(self.record) and planned == "skip"
+
+    def _access(self, role):
+        if role.get("access") != "view":
+            return "What BioT allows by default"
+        if self._limited(role):
+            return "Looks at data and changes none"
+        return "Is to look at data only. No access rule is active yet, so it can change data"
+
     def _users(self):
         manages = "users, the patients" if self.of_kind("patient") else "users"
         system = (
             "devices, templates, organizations" if self.has_device else "templates, organizations"
         )
         those = f"{manages} and the devices" if self.has_device else manages.replace(", ", " and ")
+        default = "What BioT allows by default"
         rows = [
-            ("Manufacturer admin", f"Manages the whole system: {system}"),
-            ("Organization admin", f"Manages the {those} of an organization"),
+            ("Manufacturer admin", f"Manages the whole system: {system}", default),
+            ("Organization admin", f"Manages the {those} of an organization", default),
         ]
         for entity in self.of_kind("organization-user", "caregiver"):
-            rows.append((entity["label"], entity.get("description", KINDS[entity["kind"]])))
+            what = entity.get("description", KINDS[entity["kind"]])
+            rows.append((entity["label"], what, self._access(entity)))
         people = self.profile.get("people", {})
         if self.of_kind("patient"):
-            rows.append(("Patient", "The person whose data is stored"))
-        parts = [table(["User type", "Description"], rows)]
+            rows.append(("Patient", "The person whose data is stored", default))
+        parts = [
+            table(["User type", "Description", "Access"], rows),
+            "BioT keeps every organization's data apart and allows the rest unless an access rule "
+            "refuses it. BioT onboarding can set one kind of rule: for a user type that only looks "
+            "at data. It refuses every call of the published BioT API that changes something. "
+            "Everything finer is a rule that the customer sets in the BioT Console, under Access "
+            f"Control. See {link('managing-access-control-rules')}.",
+        ]
         restricted = people.get("restrictedPersonas", [])
         if restricted:
             parts.append(
@@ -612,7 +644,7 @@ class Handover:
         return bullets(
             [
                 f"Made on {plan['createdAt']} against BioT {version}",
-                f"Write calls: {plan['writes']}",
+                f"Changes: {plan['writes']}",
                 f"Actions: {', '.join(counts) or 'none'}",
             ]
         )

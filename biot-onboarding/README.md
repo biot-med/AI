@@ -1,6 +1,6 @@
 # BioT Onboarding Plugin
 
-From an empty BioT environment to a working data model and first data, at your own pace. You describe your product: a physical device, an app that patients use, or an algorithm that analyses data. The plugin proposes a data model, shows what it would change, applies it after your confirmation, and sends artificial first data.
+From an empty BioT environment to a working data model and first data, at your own pace. You describe your product: a physical device, an app that patients use, or an algorithm that analyses data. The plugin proposes a data model with basic user roles, shows what it would change, applies it after your confirmation, and sends artificial first data.
 
 ## Commands
 
@@ -58,6 +58,7 @@ Start from one of the blueprints in `engine/biot_onboard/blueprints/`, and write
 - Your conversation is handled by Claude under your own agreement with Anthropic. Do not put real patient data into it.
 - Your password stays in the env file. The access token is kept in `~/.biot/onboarding-tokens.json`, which only you can read, until it expires. The next command uses it, so that BioT does not block you for too many sign-ins. You can delete the file at any time. The state in `.biot/onboarding/` holds no secret.
 - The engine never deletes anything, and changes only what it created. The one exception is the Patient template: it adds attributes there, only with your explicit confirmation.
+- It sets one kind of access rule: a role that only looks at data is refused every change. You set all other rules in the BioT Console, and the engine does not change a rule after it has set it. Try each role with a test user before real users come.
 
 ## License
 

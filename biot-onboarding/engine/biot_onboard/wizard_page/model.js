@@ -45,6 +45,9 @@ export const KINDS = {
   record: { title: "Record", column: "records", roles: ["regular"], add: "Record" },
 };
 
+export const isRole = (kind) => ["organization-user", "caregiver"].includes(kind);
+export const ACCESS = [["full", "Work with data"], ["view", "Look at data, change nothing"]];
+
 export const COLUMNS = [
   ["people", "People"],
   ["devices", "Devices"],

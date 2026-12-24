@@ -129,6 +129,9 @@
             "boolean",
             "null"
           ]
+        },
+        "accessControl": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -153,6 +156,8 @@
             "add_attributes",
             "configure_view",
             "manual_view",
+            "create_rule",
+            "manual_rule",
             "skip",
             "conflict"
           ]

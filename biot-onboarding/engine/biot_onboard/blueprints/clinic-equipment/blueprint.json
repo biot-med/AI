@@ -44,7 +44,8 @@
           "role": "regular",
           "phi": false
         }
-      ]
+      ],
+      "access": "full"
     },
     {
       "key": "system",
@@ -413,6 +414,13 @@
           "reverseLabel": "Service Events"
         }
       ]
+    },
+    {
+      "key": "support_engineer",
+      "kind": "organization-user",
+      "label": "Support Engineer",
+      "description": "Works at your company and helps customers.",
+      "access": "view"
     }
   ],
   "portalViews": [

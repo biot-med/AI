@@ -2,9 +2,9 @@
 
 import copy
 
-from biot_onboard import lint
+from biot_onboard import access, lint
 from biot_onboard import model as m
-from biot_onboard.env import ApiError, BiotError
+from biot_onboard.env import ApiError, BiotError, WriteUnclear
 from biot_onboard.plan import (
     PATIENT,
     WRITES,
@@ -19,9 +19,10 @@ from biot_onboard.plan import (
     wanted_bodies,
     with_required,
 )
-from biot_onboard.record import find, now, put, remove
+from biot_onboard.record import find, now, our_templates, put, remove
 
 TEMPLATES = "/settings/v1/templates"
+TABLE_TAKEN = "TEMPLATE_ANALYTICS_DB_NAME_ALREADY_IN_USE"
 SHOWN = {"type": "CONST", "value": True}  # how BioT marks a column that is always shown
 
 
@@ -64,17 +65,26 @@ class Applier:
         self._check_analytics_db()
         remaining = self._remaining(plan)
         self.record["capabilities"] = self.capabilities
+        if not our_templates(self.record):
+            self.record["starterRoles"] = True
         self.record["warnings"] = plan["findings"]
         if plan["permanent"]:
             self.record.setdefault("permanentConfirmedAt", now())
         self._save()
-        left_out = []
+        left_out, unclear = [], None
         for number, action in enumerate(remaining, 1):
             if action["target"] == PATIENT and not patient_template:
                 left_out.append(action)
                 continue
             self.say(f"[{number}/{len(remaining)}] {action['kind']} {action['target']}")
-            getattr(self, f"_{action['kind']}")(action)
+            try:
+                getattr(self, f"_{action['kind']}")(action)
+            except WriteUnclear as error:
+                if action["kind"] != "create_rule":
+                    raise
+                unclear = error  # nothing else waits for a rule
+        if unclear:
+            raise unclear
         return left_out
 
     def _remaining(self, plan):
@@ -172,7 +182,7 @@ class Applier:
             return self.env.template(answer["id"]) if answer else same_name()
 
         try:
-            status, live = self.env.write("POST", TEMPLATES, body, landed)
+            status, live = self._send_template(body, landed)
         except ApiError as refusal:
             # An earlier attempt without an answer may have landed in the meantime.
             live = same_name() if earlier else None
@@ -186,6 +196,19 @@ class Applier:
         missing, permanent, cosmetic = m.template_differences(body, live)
         problems = [f"{a['name']} is missing" for a in missing] + permanent + cosmetic
         self._finish_template(action, status, live, problems)
+
+    def _send_template(self, body, landed):
+        """BioT keeps the Analytics DB name of a deleted template. Then the next name is used."""
+        for number in range(2, 10):
+            try:
+                return self.env.write("POST", TEMPLATES, body, landed)
+            except ApiError as refusal:
+                if refusal.code != TABLE_TAKEN:
+                    raise
+            table = f"{body['name']}_{number}"
+            body = {**body, "analyticsDbConfiguration": {"name": table}}
+            self.say(f"A deleted template had this name. The table is now {table}")
+        return self.env.write("POST", TEMPLATES, body, landed)
 
     def _add_attributes(self, action):
         """One update that keeps everything on the template and adds what is missing (OB-16)."""
@@ -220,6 +243,116 @@ class Applier:
             permanent, cosmetic = m.attribute_differences(attribute, by_name[attribute["name"]])
             problems += permanent + cosmetic
         self._finish_template(action, status, live, problems, kind=kind)
+
+    def _create_rule(self, action):
+        """The condition, then the rule. A refusal is noted, and the rest of the plan goes on."""
+        name = action["target"]
+        try:
+            problem = self._set_rule(action)
+        except ApiError as refusal:
+            if not 400 <= refusal.status < 500:
+                raise
+            problem = f"{refusal.status} {refusal.code or ''}".strip()
+        if problem:
+            self._note("access-rule", name, action, "refused", problems=[problem])
+            self.say(f"The rule {name} is not active: {problem}. Run plan to see what to do")
+
+    def _set_rule(self, action):
+        """Returns why the rule is not active, or None.
+
+        It refuses one harmless call at first, then all. BioT runs a rule without a condition on the
+        calls of every user, also on the one that switches it off.
+        """
+        wanted, rule = action["body"]["condition"], action["body"]["rule"]
+        condition = self._access_object(
+            action, "access-condition", "conditions", wanted, access.same_condition
+        )
+        if not access.same_condition(wanted, condition):
+            return f"the condition {wanted['id']} is not what was sent"
+        self._note("access-condition", wanted["id"], action, "verified", condition)
+        trial = access.with_calls(rule, (access.TRIAL,))
+        live = self._access_object(action, "access-rule", "rules", trial, access.same_aim)
+        if access.conditions(live) and not access.same_aim(rule, live):
+            self._note("access-rule", rule["id"], action, "verified", live)
+            self.say(f"The rule {rule['id']} was changed in the Console, so it stays")
+            return None
+        if not access.conditions(live):
+            live = self._switch_off(rule, live)
+        for step in (trial, rule):
+            if access.same_aim(rule, live) and not access.calls_on(step) <= access.calls_on(live):
+                live = self._switch(step, live)
+            if not access.same_aim(rule, live):
+                self._switch_off(rule, live)
+                return "it came back without its condition, so it is switched off"
+        missing = sorted(access.calls_on(rule) - access.calls_on(live))
+        problems = [f"BioT did not take {', '.join(missing)}"] if missing else []
+        state = "mismatch" if problems else "verified"
+        self._note("access-rule", rule["id"], action, state, live, problems=problems)
+        self.say(f"The rule {rule['id']} is set. Give it a few minutes to work everywhere in BioT")
+        return None
+
+    def _switch(self, rule, live):
+        """Give the rule these calls and return what BioT holds then.
+
+        BioT 2.4.2 answers 500 when an update names a call that the rule has already. So the rule
+        loses its calls first. That also shows whether an update keeps the condition.
+        """
+        if live.get("apiExecutionPoints"):
+            live = self._send_rule(access.with_calls(rule, ()))
+            if not access.same_aim(rule, live):
+                return live
+        return self._send_rule(rule)
+
+    def _send_rule(self, rule):
+        def calls(of):
+            return {(p["apiId"], p["enabled"]) for p in of.get("apiExecutionPoints") or []}
+
+        def landed(answer):
+            live = self.env.access_object("rules", rule["id"])
+            return live if live and (answer or calls(live) == calls(rule)) else None
+
+        body = {key: value for key, value in rule.items() if key != "id"}
+        path = f"{access.CONTROL}/rules/{rule['id']}"
+        return self.env.write("PATCH", path, body, landed)[1]
+
+    def _switch_off(self, rule, live):
+        """A rule without calls does nothing."""
+        try:
+            live = self._send_rule(access.with_calls(rule, ()))
+        except (ApiError, WriteUnclear):
+            pass
+        if access.calls_on(live):
+            raise ReadBackMismatch(
+                f"the rule {rule['id']} lost its condition and could not be switched off. It "
+                f"refuses changes to every user of this environment. Turn it off now in the BioT "
+                f"Console, under Access Control, or ask BioT support to do it at once"
+            )
+        return live
+
+    def _access_object(self, action, kind, place, body, same):
+        """The live condition or rule. It is created when it is not there."""
+        name = body["id"]
+        live = self.env.access_object(place, name)
+        if live is not None:
+            return live
+        earlier = copy.deepcopy(find(self.record, kind, name))
+        self._note(kind, name, action, "pending")
+
+        def landed(answer):
+            return self.env.access_object(place, name)
+
+        try:
+            return self.env.write("POST", f"{access.CONTROL}/{place}", body, landed)[1]
+        except ApiError:
+            # An earlier attempt without an answer may have landed in the meantime.
+            live = landed(None) if earlier else None
+            if live is not None and same(body, live):
+                return live
+            remove(self.record, kind, name)
+            if earlier:
+                put(self.record, earlier)
+            self._save()
+            raise
 
     def _configure_view(self, action):
         view, columns = action["body"], action["body"]["columns"]

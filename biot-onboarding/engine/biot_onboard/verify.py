@@ -175,7 +175,7 @@ class Checks:
         return f"BioT {self.capabilities['biotVersion']}"
 
     def m2(self):
-        if self._done(("create_template", "add_attributes", "conflict"), False):
+        if self._done(("create_template", "add_attributes", "create_rule", "conflict"), False):
             return f"{len(our_templates(self.record))} templates"
 
     def m3(self):

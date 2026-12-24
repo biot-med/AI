@@ -28,6 +28,8 @@ ACTION_LABELS = {
     "add_attributes": "add to",
     "configure_view": "set view",
     "manual_view": "by hand",
+    "create_rule": "limit",
+    "manual_rule": "by hand",
     "skip": "skip",
     "conflict": "CONFLICT",
 }
@@ -46,6 +48,7 @@ def _model(args, store):
         profile = store.load("solution-profile")
     if profile is None:
         raise PlanError("there is no solution profile. Give one with --profile")
+    profile = blueprint.settled(profile, store.load("deployment-record"))
     return blueprint.fit(blueprint.load(profile["blueprint"]), profile), profile
 
 
@@ -64,6 +67,7 @@ def _same_as_planned(saved, store):
     profile, record = store.load("solution-profile"), store.load("deployment-record")
     if not profile:
         return
+    profile = blueprint.settled(profile, record)
     models = saved["model"], blueprint.fit(blueprint.load(profile["blueprint"]), profile)
     if record:
         models = [keep_names(model, record) for model in models]
@@ -96,6 +100,7 @@ def connect(args, store):
     print(f"BioT version: {capabilities['biotVersion'] or 'unknown'}")
     print(f"Generic entities API: {capabilities['genericEntities'] or 'unknown, no template yet'}")
     print(f"Portal Builder API: {'yes' if capabilities['portalBuilder'] else 'no'}")
+    print(f"Access rules API: {'yes' if capabilities['accessControl'] else 'no'}")
     print(f"Analytics DB: {analytics}")
     return 0
 
@@ -199,7 +204,7 @@ def print_plan(plan):
         print("These choices cannot change later:")
         for line in plan["permanent"]:
             print(f"  {line}")
-    print(f"Write calls: {plan['writes']}")
+    print(f"Changes: {plan['writes']}")
 
 
 def apply(args, store):
@@ -321,6 +326,7 @@ def _saved_model(store):
     profile = store.load("solution-profile")
     if not profile:
         return None, "device"
+    profile = blueprint.settled(profile, store.load("deployment-record"))
     chosen = blueprint.load(profile["blueprint"])
     return blueprint.fit(chosen, profile), chosen["product"]
 

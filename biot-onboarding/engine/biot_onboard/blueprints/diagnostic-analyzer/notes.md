@@ -11,6 +11,8 @@ Use this shape when one analyzer tests samples of many patients. The results bel
 | Test Result | One result of one patient, with the run and the analyzer it came from |
 | Quality Control Event | One control measurement and whether it passed |
 | Patient | The medical record number |
+| Lab Technician | A role: runs the tests and works with their results |
+| Support Engineer | A role at your company: looks at data and changes none |
 
 Choices to check for your product:
 
@@ -19,3 +21,4 @@ Choices to check for your product:
 - The sample number and the time of a result can identify a person, so both are marked as protected health information.
 - When a laboratory system sends the orders, that is an integration at launch. Say so in the interview.
 - Option lists, types and uniqueness cannot change later. Read the list that `plan` prints before you confirm.
+- The roles are a start. A role that only looks at data comes with one access rule. Set finer rules in the BioT Console, under Access Control.

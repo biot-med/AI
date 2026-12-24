@@ -23,6 +23,8 @@
               "template",
               "patient-attributes",
               "portal-view",
+              "access-condition",
+              "access-rule",
               "organization",
               "patient",
               "device",
@@ -67,7 +69,8 @@
             "enum": [
               "pending",
               "verified",
-              "mismatch"
+              "mismatch",
+              "refused"
             ]
           },
           "readBack": {
@@ -105,6 +108,10 @@
       "items": {
         "$ref": "plan.json#/$defs/finding"
       }
+    },
+    "starterRoles": {
+      "type": "boolean",
+      "description": "The project was first applied by a version whose starting points have roles. Without it, a newer version adds no role and no rule by itself."
     },
     "permanentConfirmedAt": {
       "type": [

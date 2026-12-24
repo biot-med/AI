@@ -18,6 +18,9 @@ Read the engine's message to the user first. It usually names the fix.
 | The virtual device needs MQTT | Run the install command of the message. It writes only to `~/.biot/python` |
 | A step for the portal says `by hand` | The environment has no Portal Builder API. The user follows the printed steps in the BioT Console and then confirms M8 |
 | A portal view says `changed by hand since this project set it` | The user changed that view in the Portal Builder. The engine leaves it alone. If the plan prints steps for it, the user decides whether to follow them |
+| `is not active` for an access rule, or a rule `by hand` in the plan | BioT did not take the rule, or somebody changed it. The role can change data now. Run `plan` and give the user its steps for the BioT Console, under Access Control. If that page is missing, BioT support turns it on |
+| A role can still change data right after `apply` | A new access rule needs a few minutes until it works everywhere. Wait, then try again |
+| `A deleted template had this name` | BioT keeps the Analytics DB table name of a deleted template. The engine used the next name. Queries that the user wrote need the new name |
 | No Analytics DB | It is an add-on. The user asks their BioT contact. The rest works without it |
 
 Do not work around a refusal with a direct API call. When the message does not help, collect the output of the command and the BioT version, and let the user ask BioT support. The output holds no password. Check it for names of organizations before it is shared.

@@ -267,7 +267,7 @@ const TITLES = {
   extend: "Writing the plugin outline and queries", confirm: "Saving", mqtt: "Installing the MQTT library",
 };
 
-const DOING = { create_template: "creating", add_attributes: "adding fields to", configure_view: "setting" };
+const DOING = { create_template: "creating", add_attributes: "adding fields to", configure_view: "setting", create_rule: "limiting" };
 
 function doing(line) {
   const [kind, target] = line.split(" ");
@@ -681,7 +681,7 @@ function modelMap(all) {
         const { key } = entity.item;
         return h("button", { type: "button", class: `node ${entity.kind}`, "data-node": key, "aria-pressed": String(key === app.selected), onclick: () => choose(key) },
           h("strong", {}, entity.item.label),
-          h("small", {}, entity.kind === "command" ? "Command, " : "", `${count.length} ${count.length === 1 ? "field" : "fields"}`, personal > 0 && `, ${personal} personal`));
+          h("small", {}, entity.kind === "command" ? "Command, " : "", entity.item.access === "view" ? "Only looks, " : "", `${count.length} ${count.length === 1 ? "field" : "fields"}`, personal > 0 && `, ${personal} personal`));
       }),
       Object.keys(M.KINDS).filter((kind) => M.KINDS[kind].column === name && canAdd(kind)).map((kind) =>
         h("button", { type: "button", class: "add", onclick: () => addEntity(kind) }, icon("plus"), M.KINDS[kind].add)))));
@@ -766,8 +766,10 @@ function entityEditor(entity) {
       })(),
       kind === "device" && field("How does it reach the cloud?", select(item.connection || "undecided", [["undecided", "Not decided"], ["mqtt", "Directly, with MQTT"], ["gateway-app", "Through a phone app or gateway"], ["file-upload", "With file upload"], ["api", "It calls the BioT API itself"]], (value) => { item.connection = value; changed(); })),
       shape.ofDevice && devices.length > 1 && field("Belongs to", select(entity.of, devices, (value) => { M.moveToDevice(app.profile, entity, value); changed(); draw({ keep: true }); })),
+      M.isRole(kind) && field("What may this role do?", select(item.access || "full", M.ACCESS, (value) => { item.access = value; changed(); draw({ keep: true }); }), { hint: item.access === "view" ? "The wizard adds one access rule that refuses every change." : "BioT allows access inside the user's own organization unless a rule refuses it." }),
       kind === "record" && field("Who sees these records?", select(item.scope || "organization", [["organization", "Each organization keeps its own"], ["global", "All organizations share one list"]], (value) => { item.scope = value; changed(); }), { hint: "This cannot change after you apply." }),
       field("What is it?", input(item.description, (value) => { put(item, "description", value.trim()); changed(); }), { wide: true, hint: "One sentence for the solution document." })),
+    M.isRole(kind) && h("p", { class: "muted" }, "Set finer rules, such as hiding one field, after you apply: in the BioT Console, under Access Control."),
     fieldTable(entity),
     kind === "record" && referenceTable(entity));
 }
@@ -902,7 +904,7 @@ function drawLaunch() {
       h("h2", {}, "Customers and roles"),
       h("div", { class: "grid" },
         field("Organizations at launch", input(part("organizations").expectedAtLaunch, set("organizations", "expectedAtLaunch", number(1)), { type: "number", min: 1, class: "short" }), { hint: "Clinics, hospitals or study sites." }),
-        field("Roles that must not see some data", input((profile.people.restrictedPersonas || []).join(", "), set("people", "restrictedPersonas", list)), { hint: "BioT allows access unless a rule denies it, so each of these needs a review." }))),
+        field("Users who must not see some data", input((profile.people.restrictedPersonas || []).join(", "), set("people", "restrictedPersonas", list)), { hint: "Give each a role in “Data model”. What it must not see is a rule that you set in the BioT Console." }))),
     h("section", { class: "form" },
       h("h2", {}, "Add-ons and connections"),
       h("div", { class: "ticks" },
@@ -944,6 +946,8 @@ function actionTitle(action) {
   const [portal, name, view] = action.target.split("/");
   const { naming } = app.profile;
   const label = (code) => app.seen.entities.find((e) => `${naming.prefix}_${e.concept || e.key}` === code)?.label || code;
+  const role = action.target.match(/^(.*)_view_only$/);
+  if (role) return label(role[1]);
   if (view) return `${label(name)} ${VIEWS[view] || view} in the ${PORTALS[portal] || portal}`;
   return action.target === "patient" ? "Patient template" : action.body?.displayName || label(action.target);
 }
@@ -964,7 +968,7 @@ function actionGroup(title, text, actions) {
       ].flat().filter(Boolean);
       const summary = [h("strong", {}, actionTitle(action)), h("span", { class: "muted" }, action.reason)];
       return content.length
-        ? h("details", { open: action.kind === "manual_view" || action.kind === "conflict" }, h("summary", {}, summary), content)
+        ? h("details", { open: action.kind.startsWith("manual_") || action.kind === "conflict" }, h("summary", {}, summary), content)
         : h("div", { class: "plain-action" }, summary);
     }));
 }
@@ -1002,7 +1006,7 @@ function drawApply() {
   const mark = (name) => (value) => { agreed[name] = value; refresh(); };
   return [...top,
     applied
-      ? note("done", reached("M2") ? "Your data model is in the environment" : "Nothing is left to change", h("p", {}, "Every template, field and view of your model is there."), h("div", { class: "actions" }, compare(), !reached("M2") && button("Check the result", () => run("verify"), { kind: "primary" })))
+      ? note("done", reached("M2") ? "Your data model is in the environment" : "Nothing is left to change", h("p", {}, "Every template, field, access rule and view that the wizard can set is there."), h("div", { class: "actions" }, compare(), !reached("M2") && button("Check the result", () => run("verify"), { kind: "primary" })))
       : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched || kinds("skip").some((a) => a.target !== "patient") ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
     later.length > 0 && note("error", "This cannot change any more", h("p", {}, "It is in the environment already, and BioT keeps the type, purpose, personal data mark, limits and choices of a field for good. Set it back in “Data model”, or add a new field in its place.")),
     foreign.length > 0 && note("error", "Something with the same name is in the way", h("p", {}, "This project did not create it, so the wizard does not touch it. ", app.state.objects.some((o) => o.kind === "template") ? "Change the name of your field, or ask the owner of the environment." : "Choose another prefix in “Your product”, or ask the owner of the environment.")),
@@ -1016,6 +1020,8 @@ function drawApply() {
       h("ul", {}, [...new Set(plan.reuseProposals.map((p) => p.attribute))].map((name) => h("li", {}, h("code", {}, name), ": ",
         plan.reuseProposals.filter((p) => p.attribute === name).map((p, i) => [i > 0 && ", ", h("code", {}, p.existing)])))),
       h("p", {}, "You could use one of these in place of your own field. Ask your BioT contact before you share a field with another project.")),
+    actionGroup("Access rules", "Each rule is for one role of yours and refuses it every change. Your other roles have what BioT allows by default. A new rule needs a few minutes to work everywhere. Then try each role with a test user before real users come. Set finer rules in the BioT Console, under Access Control.", kinds("create_rule")),
+    actionGroup("Access rules for you to set in the BioT Console", "The wizard cannot do this for you. Each line says what is wrong now and how to put it right.", kinds("manual_rule")),
     actionGroup("Portal pages", null, kinds("configure_view")),
     actionGroup("For you to do in the BioT Console", "This environment cannot set portal pages for you. Follow these steps, then confirm below.", after),
     after.length > 0 && !reached("M8") && applied && h("div", { class: "actions" }, button("I have set the portal pages", () => run("confirm", { milestone: "M8", note: "set by hand" }))),

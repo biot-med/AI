@@ -289,6 +289,13 @@
           "items": {
             "$ref": "#/$defs/reference"
           }
+        },
+        "access": {
+          "enum": [
+            "full",
+            "view"
+          ],
+          "description": "Of a role. view: it may look at data and change none. The default is full, which is what BioT allows by itself."
         }
       },
       "required": [

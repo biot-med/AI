@@ -3,6 +3,8 @@
 import copy
 import json
 
+from biot_onboard.model import template_name
+from biot_onboard.record import our_templates
 from biot_onboard.schema import check, data_dir
 
 # Profile section -> neutral kind of the entities it describes.
@@ -11,6 +13,8 @@ SECTIONS = {
     "sessions": "session",
     "records": "record",
 }
+ROLES = {"organizationUsers": "organization-user", "caregivers": "caregiver"}
+FIRST_ROLES = ("operator", "study_monitor")  # the starting points had these before version 0.3.0
 # The longest label of a reference, as the contract of the neutral model has it.
 LABEL_LENGTH = 36
 
@@ -84,6 +88,33 @@ def _entities(known, given, kind, complete, **defaults):
     return result
 
 
+def settled(profile, record):
+    """The profile of a project that an earlier version applied: it gets no new role by surprise.
+
+    Its starting point has more roles now, and access rules that it did not have then.
+    """
+    mine = our_templates(record) if record and not record.get("starterRoles") else None
+    if not mine:
+        return profile
+    people = dict(profile.get("people", {}))
+    known = load(profile["blueprint"])["entities"]
+    for section, kind in ROLES.items():
+        roles = people.get(section)
+        if roles is None:
+            of_kind = [e for e in known if e["kind"] == kind]
+            roles = [
+                {"key": e["key"], "access": "full"}
+                for e in of_kind
+                if e["key"] in FIRST_ROLES or template_name(profile, e) in mine
+            ]
+        applied = [template_name(profile, role) in mine for role in roles]
+        people[section] = [
+            {"access": "full", **role} if there else role
+            for role, there in zip(roles, applied, strict=True)
+        ]
+    return {**profile, "people": people}
+
+
 def fit(blueprint, profile):
     """Neutral model of this customer: the blueprint, changed by the profile's answers."""
     entities = copy.deepcopy(blueprint["entities"])
@@ -112,7 +143,7 @@ def fit(blueprint, profile):
             by_kind[kind] = [e for e in by_kind.get(kind, []) if e.get("of") in keys]
 
     people = profile.get("people", {})
-    for section, kind in (("organizationUsers", "organization-user"), ("caregivers", "caregiver")):
+    for section, kind in ROLES.items():
         if section in people:
             by_kind[kind] = _entities(entities, people[section], kind, complete)
     if people.get("patients") is False and profile.get("patientAlerts"):

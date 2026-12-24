@@ -9,6 +9,8 @@ Use this shape when your product is software that analyses a file or data, and a
 | Analysis Result | What the algorithm found, and how sure it is |
 | Clinician Review | What a clinician decided about the result |
 | Patient | The person that an analysis is about |
+| Clinician | A role: treats patients and works with their data |
+| Support Engineer | A role at your company: looks at data and changes none |
 
 Choices to check for your product:
 
@@ -19,3 +21,4 @@ Choices to check for your product:
 - Decide where the algorithm runs: in your own cloud, which reads and writes over the API, or in a BioT plugin.
 - BioT stores measurements over time only in a session of a device. An algorithm that needs them starts from another blueprint, and takes the records of this one.
 - Option lists, types and uniqueness cannot change later. Read the list that `plan` prints before you confirm.
+- The roles are a start. A role that only looks at data comes with one access rule. Set finer rules in the BioT Console, under Access Control.

@@ -65,9 +65,9 @@ Measurements belong to a patient. A value of the device itself is a status, and 
 ## Topic 5: people
 
 - Are patients stored? When the answer is no, the patient alerts and the records that need a patient leave the model too. When it is yes, ask which fields are needed.
-- Which roles work in the clinic, and which at the manufacturer? BioT has an organization administrator already. A role gets its own entry in `organizationUsers` only when it needs its own fields or its own rights.
+- Which roles work in the clinic, and which at the manufacturer? BioT has administrators already, and each blueprint adds basic roles. Go through them: keep, rename or remove. A role that may look at data and change none gets `"access": "view"`, and the plan then holds one access rule for it. The other roles have `full`, which is what BioT allows by default.
 - Which fields identify a person? Names, dates about one person, record numbers and free text usually do. Mark them as protected health information. When in doubt, mark them.
-- Must someone be refused some of the data? BioT allows access unless a rule denies it, so each such role goes into `restrictedPersonas` and into the review. Lint then keeps one warning per role. It is expected, and it does not stop the plan.
+- Must someone be refused some of the data? BioT allows access unless a rule denies it. The engine sets only the view-only rule, so each finer limit goes into `restrictedPersonas` and into the review. The user sets it in the BioT Console, under Access Control. If that page is missing, BioT support turns it on. Lint then keeps one warning per entry. It is expected, and it does not stop the plan.
 - Do analysts work without knowing who the patient is? Give them a value without PHI for what they need, such as an age band next to the exact age. `profile.md` shows how. A subject code is a record of its own, as in the `implant-study` blueprint.
 
 ## Topic 6: organizations

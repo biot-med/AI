@@ -434,6 +434,20 @@
           "identifiesPerson": true
         }
       ]
+    },
+    {
+      "key": "lab_technician",
+      "kind": "organization-user",
+      "label": "Lab Technician",
+      "description": "Runs the tests in one laboratory and works with their results.",
+      "access": "full"
+    },
+    {
+      "key": "support_engineer",
+      "kind": "organization-user",
+      "label": "Support Engineer",
+      "description": "Works at your company and helps customers.",
+      "access": "view"
     }
   ],
   "portalViews": [

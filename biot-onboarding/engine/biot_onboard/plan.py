@@ -1,12 +1,12 @@
 """Compare the desired model with the live environment and list actions (OB-12, OB-16)."""
 
-from biot_onboard import lint
+from biot_onboard import access, lint
 from biot_onboard import model as m
 from biot_onboard.env import ApiError
 from biot_onboard.record import find, now, our_templates
 from biot_onboard.schema import check
 
-WRITES = ("create_template", "add_attributes", "configure_view")
+WRITES = ("create_template", "add_attributes", "create_rule", "configure_view")
 PATIENT = "patient"
 VIEW_TYPES = {"list": "TEMPLATE_LIST", "expand": "TEMPLATE_EXPAND", "preview": "TEMPLATE_PREVIEW"}
 
@@ -315,6 +315,104 @@ def _view_actions(env, model, live, record, capabilities, has_patient):
     return actions
 
 
+def _rule_actions(env, model, live, record, capabilities):
+    """The starter rules of the roles that may only look (OB-18).
+
+    The customer owns a rule once it is there. The engine never writes it again, and the plan says
+    when it does not limit the role any more.
+    """
+    live_by_name = {template["name"]: template for template in live}
+    bodies = wanted_bodies(model, capabilities, live)
+    actions, wanted = [], set()
+    for role in access.view_only(model):
+        name, target = m.template_name(model, role), access.rule_id(m.template_name(model, role))
+        wanted.add(target)
+        template = live_by_name.get(name)
+        steps = access.manual_steps(name, role["label"])
+        if template is not None and not is_ours(record, template, bodies[name]):
+            reason = "this project did not create the role, so its rule is set by hand"
+            actions.append(_action("manual_rule", target, reason, steps=steps))
+        elif not capabilities.get("accessControl"):
+            reason = "this environment does not let this login set access rules"
+            if find(record, "access-rule", target):
+                reason = "it is on record, but this login cannot check it"
+            actions.append(_action("manual_rule", target, reason, steps=steps))
+        else:
+            actions.append(_rule_action(env, record, name, role["label"], steps))
+    roles = {
+        access.rule_id(m.template_name(model, e)): e
+        for e in model["entities"]
+        if e["kind"] in access.ROLES
+    }
+    for item in record["objects"]:
+        if item["kind"] == "access-rule" and item["name"] not in wanted:
+            action = _dropped_rule(env, capabilities, item["name"], roles.get(item["name"]))
+            actions += [action] if action else []
+    return actions
+
+
+def _rule_action(env, record, name, label, steps):
+    body, target = access.bodies(name, label), access.rule_id(name)
+    entry = find(record, "access-rule", target)
+    state = entry and entry["state"]
+    condition = env.access_object("conditions", body["condition"]["id"])
+    rule = env.access_object("rules", target)
+    trouble = access.trouble(body, condition, rule, label) if rule else None
+    create = _action(
+        "create_rule", target, f"{label} can look at data and change none", content=body, body=body
+    )
+    foreign = _action(
+        "conflict", target, "an access rule with this name is there. This project did not create it"
+    )
+    if not rule:
+        if state in ("verified", "mismatch"):
+            reason = f"it was removed in the Console, so {label} can change data now"
+            return _action("manual_rule", target, reason, steps=steps)
+        if state == "refused":
+            reason = f"BioT did not take it: {entry['readBack'][0]}. {label} can change data now"
+            return _action("manual_rule", target, reason, steps=steps)
+        known = find(record, "access-condition", body["condition"]["id"])
+        return foreign if condition and not known else create
+    if not entry:
+        return foreign if trouble else _action("skip", target, "set by hand")
+    unfinished = not access.conditions(rule) or access.same_aim(body["rule"], rule)
+    if state == "pending" and unfinished and not access.same_rule(body["rule"], rule):
+        if access.calls_on(rule) and not access.conditions(rule):
+            create["reason"] = "it refuses changes to every user now. Apply switches it off first"
+        return create
+    if trouble:
+        return _action("manual_rule", target, trouble[0], steps=trouble[1])
+    missing = access.calls_on(body["rule"]) - access.calls_on(rule)
+    if state == "mismatch" and missing:
+        reason = f"BioT did not take {len(missing)} of its calls, so {label} can still make them"
+        steps = [
+            "Open Access Control in the BioT Console",
+            f"Attach the rule {target} to: {', '.join(sorted(missing))}",
+        ]
+        return _action("manual_rule", target, reason, steps=steps)
+    same = access.same_rule(body["rule"], rule)
+    reason = "already identical" if same else "changed in the Console, so it stays"
+    return _action("skip", target, reason)
+
+
+def _dropped_rule(env, capabilities, name, role):
+    """A rule of this project that the model does not ask for any more."""
+    if not capabilities.get("accessControl"):
+        return _action("skip", name, "your model does not ask for it, and it could not be checked")
+    rule = env.access_object("rules", name)
+    if not rule or not access.calls_on(rule):
+        return None
+    turn_off = ["Open Access Control in the BioT Console", f"Turn off the rule {name}"]
+    if not access.conditions(rule):
+        reason = "it has no condition, so it refuses changes to every user of this environment"
+        return _action("manual_rule", name, reason, steps=turn_off)
+    if role:
+        reason = f"{role['label']} may work with data now, and this rule still refuses it"
+        return _action("manual_rule", name, reason, steps=turn_off)
+    reason = "its role left your model. It stays on, because users may still have that role"
+    return _action("skip", name, reason)
+
+
 def desired_actions(env, model, live, record, capabilities):
     """(actions in OB-13 order, Patient template inventory)."""
     items = m.translate(model, capabilities)
@@ -323,6 +421,7 @@ def desired_actions(env, model, live, record, capabilities):
     actions = _template_actions(templates, live, record)
     patient_actions, inventory = _patient_actions(patient, live, model)
     actions += patient_actions
+    actions += _rule_actions(env, model, live, record, capabilities)
     actions += _view_actions(env, model, live, record, capabilities, inventory is not None)
     return actions, inventory
 

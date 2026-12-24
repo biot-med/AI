@@ -10,6 +10,7 @@ Use this shape when trained staff treat with a system that stays in the clinic, 
 | Service Alert | A system that needs service or a new part |
 | Consumable | A part that wears out, with the uses left |
 | Service Event | An installation, a planned service, a repair or an update |
+| Support Engineer | A role at your company: looks at data and changes none |
 
 Choices to check for your product:
 
@@ -17,3 +18,4 @@ Choices to check for your product:
 - Free text is where patient names slip in. Work Done is marked as protected health information for that reason. Still tell service staff not to write names there.
 - Each clinic is an organization. A distributor who looks after several clinics needs access rules of its own, so talk to BioT about it.
 - Option lists, types and uniqueness cannot change later. Read the list that `plan` prints before you confirm.
+- The roles are a start. A role that only looks at data comes with one access rule. Set finer rules in the BioT Console, under Access Control.

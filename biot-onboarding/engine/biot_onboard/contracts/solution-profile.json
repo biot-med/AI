@@ -301,6 +301,9 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "One sentence for the solution document."
+              },
+              "access": {
+                "$ref": "neutral-model.json#/$defs/entity/properties/access"
               }
             },
             "required": [
@@ -335,6 +338,9 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "One sentence for the solution document."
+              },
+              "access": {
+                "$ref": "neutral-model.json#/$defs/entity/properties/access"
               }
             },
             "required": [

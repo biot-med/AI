@@ -325,6 +325,20 @@
           ]
         }
       ]
+    },
+    {
+      "key": "clinician",
+      "kind": "caregiver",
+      "label": "Clinician",
+      "description": "Treats the patients of one organization and works with their data.",
+      "access": "full"
+    },
+    {
+      "key": "support_engineer",
+      "kind": "organization-user",
+      "label": "Support Engineer",
+      "description": "Works at your company and helps customers.",
+      "access": "view"
     }
   ],
   "portalViews": [

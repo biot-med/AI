@@ -484,8 +484,9 @@ def analysis_without_phi(ctx):
 def restricted_persona(ctx):
     for persona in ctx.profile.get("people", {}).get("restrictedPersonas", []):
         yield "warning", persona, (
-            "BioT allows by default, so this persona needs a deny rule. The engine creates none. "
-            "Raise it in the solution architecture review"
+            "BioT allows access by default. Give these users a role of their own. A role can be "
+            "limited to looking at data. Anything finer, such as hiding one field, is a rule that "
+            "you set in the BioT Console, under Access Control"
         )
 
 

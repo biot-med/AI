@@ -283,12 +283,13 @@ class Wizard:
     def state(self):
         profile, state = self.store.load("solution-profile"), self.store.state()
         record = self.store.load("deployment-record") or {"objects": []}
+        settled = blueprint.settled(profile, record) if profile else None
         return {
             "project": str(self.project),
             "login": self._login(),
             "capabilities": state.get("capabilities"),
             "connectedTo": state.get("apiUrl"),
-            "profile": explicit(profile) if profile else None,
+            "profile": explicit(settled) if settled else None,
             "version": version_of(profile),
             "preview": self._shown_preview(),
             "readOnly": self.read_only,

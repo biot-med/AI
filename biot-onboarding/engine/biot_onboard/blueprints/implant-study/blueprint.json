@@ -37,7 +37,8 @@
             }
           ]
         }
-      ]
+      ],
+      "access": "view"
     },
     {
       "key": "study",
@@ -591,6 +592,20 @@
           ]
         }
       ]
+    },
+    {
+      "key": "investigator",
+      "kind": "caregiver",
+      "label": "Investigator",
+      "description": "The physician who treats the subjects of one study site.",
+      "access": "full"
+    },
+    {
+      "key": "support_engineer",
+      "kind": "organization-user",
+      "label": "Support Engineer",
+      "description": "Works at your company and helps customers.",
+      "access": "view"
     }
   ],
   "portalViews": [

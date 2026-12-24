@@ -19,6 +19,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
+from biot_onboard import access
+
 DEFAULT_ENV_FILE = "~/.biot/.env"
 ENV_FILE_VARIABLE = "BIOT_ENV_FILE"  # another default, for a whole session
 # In the home folder and never next to a project, so that no repository can pick it up.
@@ -369,6 +371,16 @@ class Environment:
     def portal_view(self, portal, view_id):
         return self.get(f"/settings/v1/portal-builder/{PORTALS[portal]}/views/{view_id}")
 
+    def access_object(self, kind, id_):
+        """An access condition, action or rule. None when BioT says that it is not there."""
+        path = f"{access.CONTROL}/{kind}/{id_}"
+        status, answer = self.try_get(path)
+        if status == 200 and isinstance(answer, dict):
+            return answer
+        if status != 404:
+            raise ApiError("GET", path, status, answer)
+        return None
+
     # Capabilities
 
     def detect(self, templates=None):
@@ -378,11 +390,16 @@ class Environment:
         if templates is None:
             templates = self.templates()
         views, _ = self.try_get(f"/settings/v1/portal-builder/{PORTALS['manufacturer']}/views")
+        path = f"{access.CONTROL}/actions/{access.DENY}"
+        rules, answer = self.try_get(path)
+        if rules in (0, 502, 503, 504):  # no answer is not a no
+            raise ApiError("GET", path, rules, answer)
         status, state = self.try_get("/dms/v1/analytics/db/state")
         return {
             "biotVersion": version,
             "genericEntities": self.generic_entities(templates),
             "portalBuilder": views == 200,
+            "accessControl": rules == 200,
             "analyticsDb": state if status == 200 else None,
             # No probe exists yet: the Studio's address and its release flag
             # are open.

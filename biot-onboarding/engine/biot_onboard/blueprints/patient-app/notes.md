@@ -10,6 +10,8 @@ Use this shape when patients use your app and there is no hardware. BioT stores 
 | Care Plan | How often a patient is to use the app |
 | Questionnaire Answer | One filled-in questionnaire with its score |
 | Patient | Movement rate and effort over time |
+| Clinician | A role: treats patients and works with their data |
+| Support Engineer | A role at your company: looks at data and changes none |
 
 Choices to check for your product:
 
@@ -19,3 +21,4 @@ Choices to check for your product:
 - A new phone is a new installation. The sessions and the readings belong to the patient, so they stay together.
 - Free text, dates and answers are about one patient, so they are marked as protected health information.
 - Option lists, types and uniqueness cannot change later. Read the list that `plan` prints before you confirm.
+- The roles are a start. A role that only looks at data comes with one access rule. Set finer rules in the BioT Console, under Access Control.

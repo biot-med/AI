@@ -14,6 +14,8 @@ Use this shape for a clinical study of an implant that clinicians read and set w
 | Implantation | Which implant a subject received, and when |
 | Adverse Event | An event of one subject |
 | Patient | Lead impedance and stimulation current over time, and the age |
+| Investigator | A role: the physician who treats the subjects of one site |
+| Support Engineer | A role at your company: looks at data and changes none |
 
 Choices to check for your product:
 
@@ -23,3 +25,4 @@ Choices to check for your product:
 - A blinded study needs a deny rule for the Study Arm too.
 - The virtual device sends its data as the implant. In your product the programmer signs in and sends the implant's data.
 - Option lists, types and uniqueness cannot change later. Read the list that `plan` prints before you confirm.
+- The roles are a start. A role that only looks at data comes with one access rule. Set finer rules in the BioT Console, under Access Control.

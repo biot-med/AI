@@ -39,7 +39,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/engine/run.py" <command>
 | `simulate` | First data from a virtual device, or from one artificial run of an algorithm | With `--apply` |
 | `verify` | Which milestones are reached | No |
 | `confirm <milestone>` | A milestone that only the user can see | No |
-| `extend` | Sample plugin outline, queries, questions, offline | No |
+| `extend` | Starter queries and questions, offline | No |
+| `plugin` | The plugins: `add`, `try`, `prompt`, `seen` and `remove` stay on this computer or only read | `deploy`, `test`, `off` and `on`, with `--apply` |
 | `handover` | Documents for the review and the promotion, offline | No |
 | `wizard` | All of the above as a page in the user's browser | After the user confirms on the page |
 
@@ -47,7 +48,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/engine/run.py" <command>
 
 ## The path
 
-`/biot-onboarding:start`, `connect`, `interview`, `plan`, `apply`, `simulate`, `extend`, `handover`. `verify` and `status` work at any time. `/biot-onboarding:wizard` offers the same path as a page in the browser. The user types `apply` and `simulate` themself. When the user asks in their own words for one of these steps, name the command.
+`/biot-onboarding:start`, `connect`, `interview`, `plan`, `apply`, `simulate`, `plugin`, `extend`, `handover`. `verify` and `status` work at any time. `/biot-onboarding:wizard` offers the same path as a page in the browser. The user types `apply`, `simulate` and `plugin` themself. When the user asks in their own words for one of these steps, name the command.
 
 ## References
 

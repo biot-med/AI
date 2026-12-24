@@ -31,7 +31,7 @@ NEXT_ACTION = {
     "M6": "start and finish a usage session",
     "M7": "send a measurement in a session",
     "M8": "configure the portal views, then run confirm M8",
-    "M9": "deploy a plugin, see it fire, then run confirm M9",
+    "M9": "run plugin add, then plugin deploy and plugin test",
     "M10": "open a dashboard on the Analytics DB, then run confirm M10",
     "M11": "connect your own device, then run confirm M11",
     "M12": "prepare the promotion, then run confirm M12",
@@ -59,7 +59,7 @@ RECORD_NEXT = {
 MANUFACTURER = "00000000-0000-0000-0000-000000000000"
 SAMPLE = 10
 FIRST_DATA = ("M4", "M5", "M6", "M7")
-# These need the user's word today. M9 to M11 get their own checks with the parts that produce them.
+# These may come from the user's word. M9 also comes from the test of a ready-made plugin.
 CONFIRMED_BY_USER = ("M8", "M9", "M10", "M11", "M12")
 
 

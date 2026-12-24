@@ -692,6 +692,8 @@
   ],
   "samplePluginNeeds": [
     "patient.age_at_consent",
-    "patient.age_band"
+    "patient.age_band.under_40",
+    "patient.age_band.age_40_to_64",
+    "patient.age_band.age_65_and_over"
   ]
 }

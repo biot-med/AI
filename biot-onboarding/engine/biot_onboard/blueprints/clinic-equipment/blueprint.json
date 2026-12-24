@@ -313,6 +313,17 @@
           "phi": false
         },
         {
+          "key": "uses_when_new",
+          "label": "Uses When New",
+          "type": "integer",
+          "role": "regular",
+          "phi": false,
+          "range": [
+            0,
+            10000
+          ]
+        },
+        {
           "key": "uses_left",
           "label": "Uses Left",
           "type": "integer",
@@ -322,6 +333,13 @@
             0,
             10000
           ]
+        },
+        {
+          "key": "fitted_at",
+          "label": "Fitted At",
+          "type": "date_time",
+          "role": "regular",
+          "phi": false
         },
         {
           "key": "expires_on",
@@ -515,7 +533,10 @@
   "samplePluginNeeds": [
     "procedure.completed",
     "consumable.part_type.handpiece",
+    "consumable.uses_when_new",
     "consumable.uses_left",
+    "consumable.fitted_at",
+    "consumable.used_in",
     "service_alert.cause.consumable_empty"
   ]
 }

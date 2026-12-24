@@ -9,6 +9,7 @@ ticket that works once, because other users of a computer can see how a program 
 Host and Origin checks keep other web pages out, also ones whose name was pointed at this computer.
 """
 
+import argparse
 import contextlib
 import hashlib
 import hmac
@@ -27,7 +28,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from biot_onboard import blueprint, cli, lint, verify
+from biot_onboard import blueprint, cli, lint, plugins, verify
 from biot_onboard import extend as extras
 from biot_onboard import handover as drafts
 from biot_onboard import profile as profiles
@@ -60,6 +61,13 @@ KEY_HEADER = "X-Wizard-Key"
 VERSION_HEADER = "X-Wizard-Version"  # of the profile that a change started from
 LARGEST_REQUEST = 1_000_000
 IDLE_SECONDS = 2 * 3600  # an open page asks once a minute, so this means that it is closed
+PLUGIN_STEPS = (
+    "deploy",
+    "replace",
+    "test",
+    "off",
+    "on",
+)  # what reaches BioT, so the page shows it first
 DOCUMENTS = (drafts.FOLDER, extras.FOLDER)
 EXPECTED = (BiotError, PlanError, SchemaError, blueprint.FitError, ValueError, OSError)
 
@@ -194,8 +202,9 @@ def save_login(path, values):
 class Job(io.TextIOBase):
     """One running action. What the commands print becomes its lines."""
 
-    def __init__(self, name):
+    def __init__(self, name, about=None):
         self.name, self.lines, self.code, self._rest = name, [], None, ""
+        self.about = about  # the plugin that it works on
 
     def writable(self):
         return True
@@ -211,7 +220,8 @@ class Job(io.TextIOBase):
         self.code = code
 
     def shown(self):
-        return {"name": self.name, "lines": list(self.lines), "code": self.code}
+        shown = {"name": self.name, "lines": list(self.lines), "code": self.code}
+        return {**shown, "about": self.about}
 
 
 class Wizard:
@@ -223,6 +233,7 @@ class Wizard:
         self.store = Store(self.project)
         self.job = None
         self._preview = None  # what the page showed before "Send first data", and for which answers
+        self._plugin_preview = None  # the same, before a plugin is deployed, tested or turned off
         self._lock = threading.Lock()
 
     # What the page shows
@@ -257,14 +268,59 @@ class Wizard:
             shown["current"] = False
         # Something was written after this comparison, so it is no longer the whole truth.
         written = (self.store.load("deployment-record") or {"objects": []})["objects"]
-        shown["touched"] = any(o["writtenAt"] > plan["createdAt"] for o in written)
+        shown["touched"] = any(
+            o["writtenAt"] > plan["createdAt"] for o in written if o["kind"] != "plugin"
+        )
         return shown
 
-    def _situation(self):
+    def _situation(self, plugin=None):
         """What a preview depends on: the answers, the login and what is there already."""
         parts = [Path(self.env_file).expanduser()]
         parts += [self.store.path(name) for name in ("solution-profile", "deployment-record")]
-        return [p.read_bytes() if p.is_file() else None for p in parts]
+        found = [p.read_bytes() if p.is_file() else None for p in parts]
+        return found + ([self._workshop().request_hash(plugin)] if plugin else [])
+
+    def _workshop(self):
+        return cli.workshop(argparse.Namespace(project=str(self.project), profile=None), self.store)
+
+    def _plugins(self):
+        """The plugins of the project, and what one can be made of. None without a sound model."""
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                shop = self._workshop()
+            ready, missing = plugins.ready_made(shop.blueprint, shop.model)
+        except EXPECTED:
+            return None
+        items = plugins.shown(shop, self.store.load("deployment-record"))
+        for item in items:
+            if not item["ready"]:
+                item["prompt"] = shop.prompt(item["key"])
+        offered = {key: ready[key] for key in ("key", "title", "purpose")}
+        offered |= {"when": plugins.when(ready["trigger"], shop.model), "missing": missing}
+        return {
+            "items": items,
+            "ready": None if any(i["key"] == ready["key"] for i in items) else offered,
+            "parts": [
+                {
+                    "key": entity["key"],
+                    "label": entity["label"],
+                    "measured": any(
+                        a.get("role") == "measurement" for a in entity.get("attributes", [])
+                    ),
+                }
+                for entity in shop.model["entities"]
+            ],
+            "preview": self._shown_plugin_preview(),
+        }
+
+    def _shown_plugin_preview(self):
+        shown = self._plugin_preview
+        try:
+            if not shown or shown["situation"] != self._situation(shown["key"]):
+                return None
+        except EXPECTED:
+            return None
+        return {name: shown[name] for name in ("id", "lines", "key", "step")}
 
     def _shown_preview(self):
         """The preview for the page, as long as nothing it depends on has changed."""
@@ -296,6 +352,7 @@ class Wizard:
             "plan": self._plan(),
             "objects": [{k: o[k] for k in ("kind", "name", "state")} for o in record["objects"]],
             "milestones": self._milestones(),
+            "plugins": self._plugins() if settled else None,
             "mqtt": mqtt.available(),
             "documents": self._documents(),
             "job": self.job.shown() if self.job else None,
@@ -402,6 +459,11 @@ class Wizard:
                 raise Refused(400, "Fill in every field")
             return value.strip()
 
+        def key():
+            if not re.fullmatch("[a-z][a-z0-9_]*", text("key")):
+                raise Refused(400, "There is no such plugin")
+            return text("key")
+
         def confirmed():
             if self.read_only:
                 raise Refused(
@@ -441,6 +503,26 @@ class Wizard:
         if action == "mqtt":
             confirmed()
             return []
+        if action == "plugin-add":
+            if options.get("ready") is True:
+                return [["plugin", "add"]]
+            words = [f"--name={text('name')}", f"--does={text('does')}"]
+            given = [name for name in ("on", "every", "at", "weekday") if options.get(name)]
+            return [["plugin", "add", *words, *(f"--{name}={text(name)}" for name in given)]]
+        if action in ("plugin-try", "plugin-remove", "plugin-check"):
+            return [["plugin", action.removeprefix("plugin-"), key()]]
+        if action == "plugin-seen":
+            return [["plugin", "seen", key(), f"--note={text('note')}"]]
+        if action == "plugin-look":
+            if options.get("step") not in PLUGIN_STEPS:
+                raise Refused(400, "Unknown action")
+            return [["plugin", options["step"], key()]]
+        if action == "plugin-go":
+            confirmed()
+            shown = self._shown_plugin_preview()
+            if not shown or options.get("preview") != shown["id"]:
+                raise Refused(409, "Something has changed since. Look at it again first")
+            return [["plugin", shown["step"], shown["key"], "--apply"]]
         raise Refused(400, "Unknown action")
 
     def run(self, action, options):
@@ -448,8 +530,9 @@ class Wizard:
         with self._lock:
             self._idle()
             commands = self._commands(action, options)
-            self.job = job = Job(action)
-            situation = self._situation()
+            about = options.get("key") if action.startswith("plugin-") else None
+            situation = self._situation(about if action == "plugin-look" else None)
+            self.job = job = Job(action, about)
         threading.Thread(target=self._work, args=(job, commands, situation), daemon=True).start()
         return job.shown()
 
@@ -472,6 +555,15 @@ class Wizard:
                 shown = {"id": secrets.token_hex(16), "lines": lines, "situation": situation}
                 shown["again"] = "--again" in commands[0]
                 self._preview = shown if lines else None
+            if job.name == "plugin-look":
+                lines = [line.strip() for line in job.lines if line.startswith("  ")]
+                shown = {"id": secrets.token_hex(16), "lines": lines, "situation": situation}
+                shown |= {"key": job.about, "step": commands[0][1]}
+                # Looking may note what the Console did. Everything else must be as it was.
+                after = self._situation(job.about)
+                if (*after[:2], after[3]) == (*situation[:2], situation[3]):
+                    shown["situation"] = after
+                self._plugin_preview = shown if code == 0 else None
         except SystemExit:
             job.write("Stopped: this value cannot be used\n")
         except Exception as error:  # the page must learn that the action has ended

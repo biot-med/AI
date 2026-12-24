@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "key": "age_band",
+  "title": "Age band without the age",
+  "purpose": "Keeps the age band of a patient in step with the age at consent, so that analysts never need the exact age.",
+  "trigger": {
+    "entity": "patient",
+    "actions": [
+      "create",
+      "update"
+    ]
+  },
+  "example": {
+    "event": {
+      "entity": "patient",
+      "action": "create",
+      "data": {
+        "_id": "patient-1"
+      }
+    },
+    "entities": {
+      "patient": [
+        {
+          "_id": "patient-1",
+          "age_at_consent": 52
+        }
+      ]
+    }
+  }
+}

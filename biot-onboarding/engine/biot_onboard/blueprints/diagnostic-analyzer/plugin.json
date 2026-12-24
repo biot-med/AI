@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "key": "failed_control",
+  "title": "Stop results after a failed control",
+  "purpose": "Raises an alert when a quality control fails, and marks the preliminary results since the last passed control as invalid.",
+  "trigger": {
+    "entity": "control_event",
+    "actions": [
+      "create"
+    ]
+  },
+  "example": {
+    "event": {
+      "entity": "control_event",
+      "action": "create",
+      "data": {
+        "_id": "control-2"
+      }
+    },
+    "entities": {
+      "control_event": [
+        {
+          "_id": "control-1",
+          "passed": true,
+          "performed_at": "@now-9h",
+          "controlled_analyzer": {
+            "id": "analyzer-1"
+          }
+        },
+        {
+          "_id": "control-2",
+          "passed": false,
+          "control_value": 131,
+          "performed_at": "@now-2h",
+          "controlled_analyzer": {
+            "id": "analyzer-1"
+          }
+        }
+      ],
+      "test_result": [
+        {
+          "_id": "result-1",
+          "result_state": "preliminary",
+          "result_flag": "normal",
+          "measured_at": "@now-5h",
+          "source_analyzer": {
+            "id": "analyzer-1"
+          }
+        },
+        {
+          "_id": "result-2",
+          "result_state": "final",
+          "result_flag": "normal",
+          "measured_at": "@now-5h",
+          "source_analyzer": {
+            "id": "analyzer-1"
+          }
+        }
+      ]
+    }
+  }
+}

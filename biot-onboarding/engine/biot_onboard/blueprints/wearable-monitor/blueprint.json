@@ -416,9 +416,12 @@
     "Which firmware versions are in use, and how many sensors run each one?"
   ],
   "samplePluginNeeds": [
+    "patient.heart_rate",
+    "patient.spo2",
     "sensor.heart_rate_high",
     "sensor.spo2_low",
-    "vital_alert.reason",
+    "vital_alert.reason.high_heart_rate",
+    "vital_alert.reason.low_spo2",
     "vital_alert.measured_value"
   ]
 }

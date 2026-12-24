@@ -124,6 +124,7 @@ class VirtualDevice:
         self.names = m.names(self.model)
         prefix = self.model["naming"]["prefix"]
         self.device, self.patient = f"{prefix}_virtual_001", f"{prefix}_virtual_patient"
+        self.full_name = {"firstName": "Virtual", "lastName": "Testpatient"}
         self.has_device = "device" in self.profile
         # The entry that makes a stopped run go on: its session, or the run itself.
         self.kind = "usage-session" if self.has_device else "virtual-run"
@@ -483,7 +484,7 @@ class VirtualDevice:
     # Steps
 
     def _patient(self, organization, template, values):
-        full_name = {"firstName": "Virtual", "lastName": "Testpatient"}
+        full_name = self.full_name
 
         def by_name(**request):
             filters = {"_ownerOrganization.id": {"eq": organization}}

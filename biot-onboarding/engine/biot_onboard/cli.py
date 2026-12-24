@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from biot_onboard import blueprint, lint, verify
+from biot_onboard import blueprint, lint, plugins, verify
 from biot_onboard import extend as extras
 from biot_onboard import handover as drafts
 from biot_onboard import profile as profiles
@@ -18,10 +18,12 @@ from biot_onboard.env import (
     ExistingEnvironment,
 )
 from biot_onboard.plan import PlanError, keep_names, make_plan
+from biot_onboard.plugin_deploy import Deployer
 from biot_onboard.record import Store
 from biot_onboard.schema import SchemaError, data_dir
 from biot_virtual_device import mqtt
 from biot_virtual_device.device import VirtualDevice
+from biot_virtual_device.plugin_test import RECIPES
 
 ACTION_LABELS = {
     "create_template": "create",
@@ -308,6 +310,7 @@ def handover(args, store):
         "plan": store.load("plan"),
         "record": store.load("deployment-record"),
         "state": store.load("milestones"),
+        "plugins": store.load("plugins"),
     }
     findings = lint.lint(model, profile=profile, capabilities=_capabilities(store))
     folder = Path(args.project) / drafts.FOLDER
@@ -319,6 +322,170 @@ def handover(args, store):
         print(f"Your earlier versions are in {kept[0].parent}")
     print("These are drafts. Read them, then send the folder to your BioT contact yourself")
     return 0
+
+
+def workshop(args, store):
+    """The plugins of the project, with the names that its data model has in BioT."""
+    model, profile = _sound_model(args, store)
+    record = store.load("deployment-record")
+    model = keep_names(model, record) if record else model
+    chosen = blueprint.load(profile["blueprint"])
+    return plugins.Workshop(args.project, store, chosen, model, _capabilities(store))
+
+
+def _trigger(args):
+    """What --on or --every says."""
+    if bool(args.on) == bool(args.every):
+        raise PlanError("say when the plugin runs, with --on or with --every")
+    if args.on:
+        entity, _, what = args.on.partition(":")
+        words = [word for word in what.split(",") if word]
+        if not words or set(words) - plugins.ACTIONS.keys():
+            raise PlanError("write --on like treatment:created or treatment:created,changed")
+        return {"entity": entity, "actions": [a for w in words for a in plugins.ACTIONS[w]]}
+    trigger = {"every": args.every}
+    hour, colon, minute = (args.at or "00:00").partition(":")
+    if not (hour.isdecimal() and colon and minute.isdecimal()):
+        raise PlanError("write --at like 05:30, in UTC")
+    if int(hour) > 23 or int(minute) > 59:
+        raise PlanError("write --at like 05:30, in UTC")
+    trigger |= {"minute": int(minute)}
+    if args.every != "hour":
+        trigger["hour"] = int(hour)
+    if args.every == "week":
+        trigger["weekday"] = args.weekday
+    return trigger
+
+
+CONSOLE = {"changed": "changed in the Console", "gone": "not in BioT any more"}
+
+
+def _print_plugins(shop, record):
+    ready, missing = plugins.ready_made(shop.blueprint, shop.model)
+    found = plugins.shown(shop, record)
+    for item in found:
+        state = "not deployed"
+        if item["version"]:
+            state = f"version {item['version']}, {'on' if item['enabled'] else 'off'}"
+            state += ", seen to work" if item["seenAt"] else ", not seen to work yet"
+            state += ", its files changed since" if item.get("changed") else ""
+            state = "the last deployment is not complete" if item["pending"] else state
+            state = CONSOLE.get(item["console"], state)
+        print(f"{item['key']}: {item['title']}. {state}")
+        print(f"    runs {item['when']}. Files: {item['folder']}")
+        if item.get("problem"):
+            print(f"    {item['problem']}")
+    if ready["key"] not in {item["key"] for item in found}:
+        fits = f"it needs {', '.join(missing)}" if missing else "add it with: plugin add"
+        print(f"Ready-made for your starting point: {ready['title']}. {ready['purpose']} ({fits})")
+
+
+def _add_plugin(args, shop):
+    given = [args.name, args.does, args.on, args.every]
+    if not any(given):
+        item = shop.add_ready()
+    elif args.name and args.does:
+        item = shop.add_own(args.name, args.does, _trigger(args))
+    else:
+        raise PlanError("an own plugin needs --name, --does, and --on or --every")
+    print(f"Added {item['key']}. Its files are in {shop.place(item['key'])}")
+    print(f"Next: plugin try {item['key']}" if item["ready"] else "Next: write work() in index.py")
+
+
+def _test_plugin(args, store, shop):
+    """Sends artificial data that must start a ready-made plugin."""
+    recipe = RECIPES.get(args.key) if shop.definition(args.key)["ready"] else None
+    if not recipe:
+        raise PlanError(
+            "only you know what your own plugin should do. Start it with your own data, look at "
+            f"the result, then run: plugin seen {args.key} --note"
+        )
+    env = _environment(args)
+    deployer = Deployer(env, store, shop, say=print)
+    live = deployer.working(args.key)
+    if not args.apply:
+        for line in recipe.about:
+            print(f"  {line}")
+        print("Dry run. Nothing was sent. Add --apply to run the test")
+        return 0
+    site = Environment(ExistingEnvironment(args.env_file, login="organization"))
+    simulator = blueprint.load_simulator(shop.blueprint["name"])
+    address = live.get("endpointUrl")
+    test = recipe(env, site, store, shop.model, simulator, address, say=print)
+    found = test.run()
+    deployer.record = store.record(env.url)  # the test wrote into it
+    title = shop.definition(args.key)["title"]
+    return _plugin_seen(store, deployer, args.key, f"{title}: {found}", "check")
+
+
+def _plugin_seen(store, deployer, key, detail, by):
+    deployer.seen(key)
+    store.reach("M9", detail, by=by)
+    print(f"Seen to work. {detail}")
+    return 0
+
+
+def plugin(args, store):
+    """The plugins of the project. Only deploy, replace, test, off and on change BioT."""
+    shop = workshop(args, store)
+    if args.step == "list":
+        _print_plugins(shop, store.load("deployment-record"))
+        return 0
+    if args.step == "add":
+        _add_plugin(args, shop)
+        return 0
+    if not args.key:
+        raise PlanError(f"say which plugin: plugin {args.step} <key>")
+    if args.step == "try":
+        code, text = shop.try_it(args.key)
+        print(text)
+        print("Nothing reached BioT")
+        return 1 if code else 0
+    if args.step == "prompt":
+        print(shop.prompt(args.key))
+        return 0
+    if args.step == "test":
+        return _test_plugin(args, store, shop)
+    if args.step == "remove":
+        record = store.load("deployment-record") or {"objects": []}
+        if any(
+            (o["kind"], o["name"]) == ("plugin", shop.name(args.key)) for o in record["objects"]
+        ):
+            Deployer(_environment(args), store, shop, say=print).forget(args.key)
+        shop.remove(args.key)
+        print(f"Taken off the list. Its files stay in {shop.place(args.key)}")
+        return 0
+    shop.definition(args.key)  # stops on an unknown one before the sign-in
+    deployer = Deployer(_environment(args), store, shop, say=print)
+    if args.step == "seen":
+        title = shop.definition(args.key)["title"]
+        detail = f"{title}: {args.note or 'confirmed'}"
+        return _plugin_seen(store, deployer, args.key, detail, "user")
+    if args.step == "check":
+        deployer.look(args.key)
+        _print_plugins(shop, store.load("deployment-record"))
+        return 0
+    if not args.apply:
+        if args.step in ("deploy", "replace"):
+            for line in deployer.describe(args.key, args.step == "replace"):
+                print(f"  {line}")
+        else:
+            print(f"  turns {deployer.live_name(args.key)} {args.step}. Nothing is deleted")
+        print(f"Dry run. Nothing was sent. Add --apply to {PLUGIN_STEPS[args.step]}")
+        return 0
+    if args.step in ("deploy", "replace"):
+        deployer.deploy(args.key, args.step == "replace")
+    else:
+        deployer.switch(args.key, args.step == "on")
+    return 0
+
+
+PLUGIN_STEPS = {
+    "deploy": "deploy it",
+    "replace": "replace it",
+    "off": "turn it off",
+    "on": "turn it on",
+}
 
 
 def _saved_model(store):
@@ -403,7 +570,19 @@ def parser():
     command = add("confirm", confirm, "confirm a milestone that only you can see")
     command.add_argument("milestone", choices=list(verify.TITLES))
     command.add_argument("--note")
-    add("extend", extend, "write a plugin outline and queries, offline", with_profile=True)
+    add("extend", extend, "write starter queries and questions, offline", with_profile=True)
+    command = add("plugin", plugin, "add, try, deploy and test a plugin", True, writes=True)
+    steps = ("list", "add", "try", "prompt", "deploy", "check", "test", "seen", "off", "on")
+    steps += ("replace", "remove")
+    command.add_argument("step", choices=steps, nargs="?", default="list")
+    command.add_argument("key", nargs="?", help="which plugin, as the list shows it")
+    command.add_argument("--name", help="add: the name of an own plugin")
+    command.add_argument("--does", help="add: one sentence about what it does")
+    command.add_argument("--on", help="add: <record>:created, changed or measured")
+    command.add_argument("--every", choices=["hour", "day", "week", "month"], help="add: schedule")
+    command.add_argument("--at", help="add: the time in UTC, like 05:30")
+    command.add_argument("--weekday", choices=list(plugins.DAYS), default="MON")
+    command.add_argument("--note", help="seen: what you saw")
     add("handover", handover, "write the handover documents, offline", with_profile=True)
     add("status", status, "show the milestones and the next action")
     command = add("wizard", wizard_command, "do all of this on a web page on this computer")

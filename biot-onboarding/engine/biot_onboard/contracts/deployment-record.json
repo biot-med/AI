@@ -31,7 +31,8 @@
               "usage-session",
               "generic-entity",
               "file",
-              "virtual-run"
+              "virtual-run",
+              "plugin"
             ]
           },
           "name": {
@@ -83,6 +84,47 @@
           "writtenAt": {
             "type": "string",
             "minLength": 1
+          },
+          "plugin": {
+            "type": "object",
+            "description": "Plugins only: what this project deployed last, to notice a change made in the Console.",
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "live": {
+                "type": "string",
+                "minLength": 1
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "seenAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sent": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The settings of a deployment that got no answer yet."
+              },
+              "console": {
+                "enum": [
+                  "changed",
+                  "gone"
+                ],
+                "description": "What somebody did to the plugin in the Console, as far as this project has seen it."
+              }
+            },
+            "required": [
+              "version",
+              "live",
+              "enabled"
+            ],
+            "additionalProperties": false
           },
           "httpStatus": {
             "type": [

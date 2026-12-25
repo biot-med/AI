@@ -485,7 +485,7 @@ def template_differences(body, live):
 
 
 ONE_ALERT = (
-    "it allows one open alert at a time, so BioT may keep back a second alert with another reason. "
+    "it allows one open alert at a time, so BioT refuses a second one, also for another reason. "
     "To change that, turn on “Allow Multiple Open Alerts” of the template in the Console"
 )
 

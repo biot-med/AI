@@ -16,7 +16,7 @@ ENOUGH = 6  # starter queries for a customer whose model is not the blueprint's
 
 
 class Missing(Exception):
-    """The blueprint's text uses a part that this customer left out of the model."""
+    """The blueprint's text uses a part that this customer left out, or marked as personal data."""
 
 
 def has(model, part):
@@ -49,7 +49,9 @@ def fill(text, model, tables):
         if kind == "table":
             template = m.template_name(model, found)
             return tables.get(template) or template
-        if (entity, member) not in names:
+        chosen = next((part for part in m.members(found) if part["key"] == member), None)
+        # The manufacturer may not read a column with personal data, and the whole query fails.
+        if not chosen or chosen.get("phi"):
             raise Missing(match[0])
         if kind == "option":
             if not has(model, f"{entity}.{member}.{option}"):

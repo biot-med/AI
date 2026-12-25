@@ -11,7 +11,7 @@ GROUP BY 1, 2
 ORDER BY 1, 2;
 
 -- 2. Average score per questionnaire and month
-SELECT date_trunc('month', "{column:questionnaire_answer.answered_at}") AS month,
+SELECT date_trunc('month', "_creationTime") AS month,
        "{column:questionnaire_answer.questionnaire}" AS questionnaire,
        avg("{column:questionnaire_answer.total_score}") AS average_score, count(*) AS answers
 FROM "AnalyticsDB"."{table:questionnaire_answer}"

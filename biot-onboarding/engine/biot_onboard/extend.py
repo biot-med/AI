@@ -2,6 +2,7 @@
 plugin, with the names of this project. Offline. Deploys nothing and runs no query."""
 
 import re
+from itertools import islice, zip_longest
 
 from biot_onboard import model as m
 from biot_onboard.schema import data_dir
@@ -11,6 +12,7 @@ PLACEHOLDER = re.compile(
     r"\{(table|column|option):([a-z0-9_]+)(?:\.([a-z0-9_]+))?(?:\.([a-z0-9_]+))?\}"
 )
 NUMBERED = re.compile(r"^-- \d+\. ", re.MULTILINE)
+ENOUGH = 6  # starter queries for a customer whose model is not the blueprint's
 
 
 class Missing(Exception):
@@ -58,21 +60,158 @@ def fill(text, model, tables):
     return PLACEHOLDER.sub(name, text)
 
 
-def queries(blueprint_name, model, tables):
-    """(SQL, numbers and titles of the queries that the changed model cannot answer)."""
-    text = (data_dir("blueprints") / blueprint_name / "dashboards.sql").read_text(encoding="utf-8")
+def _from_blueprint(blueprint, model, tables):
+    """([(question, title, SQL)], titles of the queries that the changed model cannot answer)."""
+    path = data_dir("blueprints") / blueprint["name"] / "dashboards.sql"
+    text = path.read_text(encoding="utf-8")
     starts = [match.start() for match in NUMBERED.finditer(text)]
-    kept = [
-        '-- Starter queries for the Analytics DB. Rows with "__validTo" IS NULL are current.\n\n'
-    ]
-    left_out = {}
-    for number, (start, end) in enumerate(zip(starts, [*starts[1:], len(text)], strict=True)):
-        block = text[start:end]
+    kept, left_out = [], []
+    # Query n answers question n.
+    blocks = zip(blueprint["starterQuestions"], starts, [*starts[1:], len(text)], strict=True)
+    for question, start, end in blocks:
+        first, _, sql = text[start:end].strip().partition("\n")
         try:
-            kept.append(fill(block, model, tables))
+            kept.append((question, NUMBERED.sub("", first), fill(sql, model, tables)))
         except Missing:
-            left_out[number] = block.splitlines()[0].removeprefix("-- ")
-    return "".join(kept), left_out
+            left_out.append(first.removeprefix("-- "))
+    return kept, left_out
+
+
+def _state_of(entity):
+    """The single select that says most about an entity: a status first, then what is called one."""
+    found = [
+        attribute
+        for attribute in entity.get("attributes", [])
+        if attribute.get("type") == "single_select" and not attribute.get("phi")
+    ]
+    return min(
+        found,
+        key=lambda a: (a.get("role") != "status", not re.search("stat(e|us)$", a["key"])),
+        default=None,
+    )
+
+
+def _by_state(entity, noun):
+    attribute = _state_of(entity)
+    if not attribute:
+        return None
+    what = _line(attribute.get("label") or attribute["key"])
+    return (
+        f"How many {_many(entity, noun)} are there for each value of {what}?",
+        f"{_many(entity, noun)} by {what}",
+        f"""SELECT "{{column:{entity["key"]}.{attribute["key"]}}}" AS value, count(*) AS {noun}
+FROM "AnalyticsDB"."{{table:{entity["key"]}}}"
+WHERE "__validTo" IS NULL
+GROUP BY 1
+ORDER BY 2 DESC;""",
+    )
+
+
+def _per_week(entity, noun, column):
+    return (
+        f"How many {_many(entity, noun)} were there per week in the last 12 weeks?",
+        f"{_many(entity, noun)} per week, last 12 weeks",
+        f"""SELECT date_trunc('week', "{column}") AS week, count(*) AS {noun}
+FROM "AnalyticsDB"."{{table:{entity["key"]}}}"
+WHERE "__validTo" IS NULL AND "{column}" > now() - interval '12 weeks'
+GROUP BY 1
+ORDER BY 1;""",
+    )
+
+
+def _average(entity):
+    """Only a summary value with a unit: the average of a counter or of a version says nothing."""
+    for attribute in entity.get("attributes", []):
+        numeric = attribute.get("type") in ("integer", "decimal") and attribute.get("unit")
+        if numeric and attribute.get("role") == "summary" and not attribute.get("phi"):
+            break
+    else:
+        return None
+    what = _line(attribute.get("label") or attribute["key"]).removeprefix("Average ")
+    sessions = _many(entity, "sessions")
+    return (
+        f"How did the average {what} of the {sessions} change over the last 12 weeks?",
+        f"Average {what} of the {sessions} per week, last 12 weeks",
+        f"""SELECT date_trunc('week', "_startTime") AS week,
+       avg("{{column:{entity["key"]}.{attribute["key"]}}}") AS average
+FROM "AnalyticsDB"."{{table:{entity["key"]}}}"
+WHERE "__validTo" IS NULL AND "_startTime" > now() - interval '12 weeks'
+GROUP BY 1
+ORDER BY 1;""",
+    )
+
+
+def _connected(entity):
+    devices = _many(entity, "devices")
+    return (
+        f"How many {devices} does each organization have, and how many are connected now?",
+        f"{devices} per organization, and how many are connected",
+        f"""SELECT "_ownerOrganization.id" AS organization, count(*) AS devices,
+       count(*) FILTER (WHERE "_status._connection._connected") AS connected
+FROM "AnalyticsDB"."{{table:{entity["key"]}}}"
+WHERE "__validTo" IS NULL
+GROUP BY 1
+ORDER BY 2 DESC;""",
+    )
+
+
+def _open_alerts(entity):
+    alerts = _many(entity, "alerts")
+    return (
+        f"How many {alerts} are open now, by severity?",
+        f"Open {alerts} by severity",
+        f"""SELECT "_severity" AS severity, count(*) AS alerts
+FROM "AnalyticsDB"."{{table:{entity["key"]}}}"
+WHERE "__validTo" IS NULL AND "_state" = 'ACTIVE'
+GROUP BY 1
+ORDER BY 2 DESC;""",
+    )
+
+
+def _line(label):
+    """A label on one line, because it goes into an SQL comment."""
+    return " ".join(label.split())
+
+
+def _many(entity, noun):
+    """'Pump devices', but 'Therapy Devices' when the label says already what it is."""
+    label = _line(entity["label"])
+    return f"{label}s" if label.lower().endswith(noun[:-1]) else f"{label} {noun}"
+
+
+def _from_model(model, tables):
+    """Queries that fit any model, the most telling first: (question, title, SQL).
+
+    Built-in columns and the customer's own, never one with personal data. The Patient template's
+    table is not known here, so there is no query on patients or on their measurements.
+    """
+    of = {}
+    for entity in model["entities"]:
+        of.setdefault(entity["kind"], []).append(entity)
+    sessions, devices, records = (of.get(kind, []) for kind in ("session", "device", "record"))
+    alerts = [*of.get("device-alert", []), *of.get("patient-alert", [])]
+    kinds = [
+        [_per_week(entity, "sessions", "_startTime") for entity in sessions],
+        [_by_state(entity, "devices") for entity in devices],
+        [_open_alerts(entity) for entity in alerts],
+        [_by_state(entity, "records") for entity in records],
+        [_average(entity) for entity in sessions],
+        [_connected(entity) for entity in devices],
+        [_per_week(entity, "records", "_creationTime") for entity in records],
+    ]
+    # One of each kind first, then the second of each kind.
+    for turn in zip_longest(*([found for found in kind if found] for kind in kinds)):
+        for question, title, sql in filter(None, turn):
+            yield question, title, fill(sql, model, tables)
+
+
+def starters(blueprint, model, record=None):
+    """([(question, title, SQL)], titles that were left out, titles written from the model)."""
+    objects = record["objects"] if record else []
+    tables = {o["name"]: o.get("analyticsTable") for o in objects if o["kind"] == "template"}
+    kept, left_out = _from_blueprint(blueprint, model, tables)
+    added = list(islice(_from_model(model, tables), ENOUGH - len(kept))) if left_out else []
+    return [*kept, *added], left_out, [title for _, title, _ in added]
 
 
 def _in_your_words(text, blueprint, model):
@@ -103,13 +242,16 @@ def plugin_text(blueprint, model):
 
 
 def files(blueprint, model, record=None):
-    objects = record["objects"] if record else []
-    tables = {o["name"]: o.get("analyticsTable") for o in objects if o["kind"] == "template"}
-    sql, left_out = queries(blueprint["name"], model, tables)
-    # Query n answers question n.
-    asked = [q for n, q in enumerate(blueprint["starterQuestions"]) if n not in left_out]
-    questions = "".join(f"- {question}\n" for question in asked)
-    return {
-        "starter-queries.sql": sql,
-        "starter-questions.md": f"# Questions to ask your data\n\n{questions}",
-    }, list(left_out.values())
+    """(the files, titles that were left out, titles written from the model)."""
+    found, left_out, added = starters(blueprint, model, record)
+    head = '-- Starter queries for the Analytics DB. Rows with "__validTo" IS NULL are current.\n'
+    blocks = [f"\n-- {n}. {title}\n{sql}\n" for n, (_, title, sql) in enumerate(found, 1)]
+    questions = "".join(f"- {question}\n" for question, _, _ in found)
+    return (
+        {
+            "starter-queries.sql": head + "".join(blocks),
+            "starter-questions.md": f"# Questions to ask your data\n\n{questions}",
+        },
+        left_out,
+        added,
+    )

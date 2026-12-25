@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from biot_onboard import blueprint, lint, plugins, verify
+from biot_onboard import blueprint, lint, plugins, verify, versions
 from biot_onboard import extend as extras
 from biot_onboard import handover as drafts
 from biot_onboard import profile as profiles
@@ -45,7 +45,11 @@ def _model(args, store):
     """(model, profile) from --profile, or from the project folder."""
     if args.profile:
         profile = profiles.load(args.profile)
+        kept = versions.keep(store, profile)
         store.save("solution-profile", profile)
+        if kept:
+            print(f"This profile removes something from the saved one: {kept}")
+            print("The one before it is kept. `versions` lists what can come back")
     else:
         profile = store.load("solution-profile")
     if profile is None:
@@ -141,18 +145,42 @@ def model_command(args, store):
     return 0
 
 
+def versions_command(args, store):
+    found = versions.listed(store)
+    if not args.number:
+        for number, item in enumerate(found, 1):
+            print(f"{number:>4}  {item['at']}  {item['title']}")
+            for line in item["lines"][0 if item["title"] not in item["lines"] else 1 :]:
+                print(f"        {line}")
+        print("Next: versions <number> brings it back" if found else "Nothing was removed")
+        return 0
+    if args.number not in range(1, len(found) + 1):
+        raise PlanError("there is no such number in the list that `versions` shows")
+    item = found[args.number - 1]
+    profile, lost = versions.back(store, item["id"])
+    versions.keep(store, profile)
+    store.save("solution-profile", profile)
+    print(f"Back in your data model: {item['title']}")
+    for label in lost:
+        print(f"Without the link {label}: what it leads to is not in the model any more")
+    print("Only your project changed. Next: plan")
+    return 0
+
+
 def extend(args, store):
     model, profile = _sound_model(args, store)
     record = store.load("deployment-record")
     if record:
         model = keep_names(model, record)
-    files, left_out = extras.files(blueprint.load(profile["blueprint"]), model, record)
+    files, left_out, added = extras.files(blueprint.load(profile["blueprint"]), model, record)
     folder = Path(args.project) / extras.FOLDER
     kept = drafts.write(folder, files)
     for name in files:
         print(f"  {folder / name}")
     for title in left_out:
         print(f"Left out, because your model has no such data: {title}")
+    for title in added:
+        print(f"Written from your own model: {title}")
     if kept:
         print(f"Your earlier versions are in {kept[0].parent}")
     print("Nothing was deployed and no query was run")
@@ -268,11 +296,11 @@ def simulate(args, store):
         raise BiotError(f"the status message needs MQTT. Run: {mqtt.INSTALL}")
     device.run(args.scenario)
     print(f"Done with {env.writes + site.writes} write calls. Next: run verify")
-    _point_to_analytics(store, blueprint.load(profile["blueprint"]))
+    _point_to_analytics(store, blueprint.load(profile["blueprint"]), model)
     return 0
 
 
-def _point_to_analytics(store, chosen):
+def _point_to_analytics(store, chosen, model):
     """The engine cannot see whether AI Studio is there, so it says so."""
     capabilities = _capabilities(store)
     analytics = (capabilities.get("analyticsDb") or {}).get("activationState") or ""
@@ -280,7 +308,7 @@ def _point_to_analytics(store, chosen):
         return
     print("Your Analytics DB is active. If you have AI Studio, open its Fleet Overview dashboard")
     print("or ask it one of these:")
-    for question in chosen["starterQuestions"]:
+    for question, _, _ in extras.starters(chosen, model)[0]:
         print(f"  {question}")
 
 
@@ -466,6 +494,7 @@ def plugin(args, store):
         _print_plugins(shop, store.load("deployment-record"))
         return 0
     if not args.apply:
+        print(f"In {deployer.env.url}:")
         if args.step in ("deploy", "replace"):
             for line in deployer.describe(args.key, args.step == "replace"):
                 print(f"  {line}")
@@ -547,6 +576,8 @@ def parser():
     command = add("blueprints", blueprints, "list the blueprints, or show one, offline")
     command.add_argument("name", nargs="?")
     add("model", model_command, "show your data model, offline", with_profile=True)
+    command = add("versions", versions_command, "list what you removed, or bring it back, offline")
+    command.add_argument("number", nargs="?", type=int, help="which one, as the list shows it")
     add("lint", lint_command, "check the data model rules, offline", with_profile=True)
     add("plan", plan, "compare the model with the environment", with_profile=True)
     command = add("apply", apply, "make the planned changes", writes=True)

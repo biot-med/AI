@@ -16,7 +16,7 @@ From an empty BioT environment to a working data model and first data, at your o
 | `/biot-onboarding:verify` | Checks the milestones. Changes nothing |
 | `/biot-onboarding:plugin` | Adds a plugin, ready-made or your own, tries it on your computer, and deploys and tests it after your confirmation |
 | `/biot-onboarding:extend` | Starter queries and starter questions |
-| `/biot-onboarding:handover` | Solution document draft, ERD, review request, promotion steps, checklist |
+| `/biot-onboarding:handover` | Solution document draft, diagram of the data model, review request, promotion steps, checklist |
 | `/biot-onboarding:status` | The milestones and the next action |
 
 ## Install

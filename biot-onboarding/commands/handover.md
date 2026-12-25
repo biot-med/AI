@@ -1,5 +1,5 @@
 ---
-description: Write the solution document, the ERD, the review request and the promotion steps
+description: Write the solution document, the diagram of the data model, the review request and the promotion steps
 allowed-tools: Read(/${CLAUDE_PLUGIN_ROOT}/skills/**), Bash(python3 "${CLAUDE_PLUGIN_ROOT}/engine/run.py" handover*)
 ---
 

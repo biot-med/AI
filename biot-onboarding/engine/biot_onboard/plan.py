@@ -89,6 +89,9 @@ def _action(kind, target, reason, content=None, **fields):
     return action
 
 
+IN_PLACE = "in place"  # the wizard lists these together, and every other reason on its own
+
+
 def _split_deferred(body, known):
     """Take out custom references to templates that do not exist when this one is created."""
     now_, later = [], []
@@ -123,7 +126,7 @@ def _template_actions(items, live, record):
             action = _action(
                 "create_template",
                 name,
-                "not on the environment",
+                "new",
                 content=body,
                 entityType=item["entityType"],
                 body=body,
@@ -131,7 +134,7 @@ def _template_actions(items, live, record):
             first.append(action)
             known.add(name)
             if deferred:
-                add(item, deferred, "refers to a template that is created later")
+                add(item, deferred, "a link, added once the template it points to exists")
             continue
         template = live_by_name[name]
         wanted_body = m.resolve(body, ids)
@@ -148,9 +151,7 @@ def _template_actions(items, live, record):
             attributes = [a for a in body["customAttributes"] if a["name"] in wanted]
             add(item, attributes, "missing on the live template")
         else:
-            first.append(
-                _action("skip", name, "already identical", entityType=entity_type, notes=cosmetic)
-            )
+            first.append(_action("skip", name, IN_PLACE, entityType=entity_type, notes=cosmetic))
     return first + later
 
 
@@ -188,12 +189,14 @@ def _patient_actions(item, live, model):
     if conflicts:
         return [_action("conflict", PATIENT, "; ".join(conflicts), **fields)], inventory
     if additions:
-        reason = f"adds {len(additions)} and keeps all {len(existing)} existing attributes"
+        count = f"{len(additions)} field" + ("" if len(additions) == 1 else "s")
+        kept = f", and keeps the {len(existing)} that it has" if existing else ""
+        reason = f"adds {count}{kept}"
         action = _action(
             "add_attributes", PATIENT, reason, content=additions, attributes=additions, **fields
         )
         return [action], inventory
-    return [_action("skip", PATIENT, "all attributes are there", **fields)], inventory
+    return [_action("skip", PATIENT, IN_PLACE, **fields)], inventory
 
 
 def _reuse_proposals(additions, existing, model):
@@ -297,7 +300,7 @@ def _view_actions(env, model, live, record, capabilities, has_patient):
             if found:
                 current = env.portal_view(view["portal"], found["id"])
                 if shows_columns(current, columns):
-                    actions.append(_action("skip", target, "already identical"))
+                    actions.append(_action("skip", target, IN_PLACE))
                     continue
                 before = _columns_set_before(record, target, content, columns)
                 if before and not shows_columns(current, before):
@@ -391,7 +394,7 @@ def _rule_action(env, record, name, label, steps):
         ]
         return _action("manual_rule", target, reason, steps=steps)
     same = access.same_rule(body["rule"], rule)
-    reason = "already identical" if same else "changed in the Console, so it stays"
+    reason = IN_PLACE if same else "changed in the Console, so it stays"
     return _action("skip", target, reason)
 
 

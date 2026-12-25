@@ -335,9 +335,15 @@ def _reverse_names(model, entities):
     """Name of the other side of every custom reference, by (entity key, reference key).
 
     BioT wants these to be unique per entity type it lands on. A record that belongs to two other
-    records would use its own label twice, so the later one also says what it belongs to.
+    records would use its own label twice, so the later one also says what it belongs to. So does a
+    session that also links to a second device: BioT's own link to its device has the label already.
     """
-    result, used = {}, set()
+    result = {}
+    used = {
+        (entity["key"], landing, _side_name(model, entity["label"]))
+        for entity in model["entities"]
+        for _, _, landing, _ in BUILT_IN_REFERENCES.get(ENTITY_TYPES[entity["kind"]], ())
+    }
     for entity in ordered(model):
         for reference in entity.get("references", []):
             landing = _landing_type(reference, entities)
@@ -360,7 +366,9 @@ def _custom_reference(model, entity, reference, name, entities, sides):
     side = sides[entity["key"], reference["key"]]
     required = reference.get("required", False)
     body = _reference_body(name, reference["label"], required, entity_type, side, templates)
-    return {**body, "type": "REFERENCE", "category": "REGULAR"}
+    # What a command points to is a parameter of it, as in every command seen live.
+    category = "CONFIGURATION" if entity["kind"] == "command" else "REGULAR"
+    return {**body, "type": "REFERENCE", "category": category}
 
 
 def wanted_templates(value):

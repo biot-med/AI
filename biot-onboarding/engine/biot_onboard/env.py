@@ -293,6 +293,10 @@ class Environment:
         username, password = self._provider.credentials()
         body = {"username": username, "password": password}
         status, answer, _ = self._open("POST", "/ums/v2/users/login", body)
+        if status == 0:
+            raise BiotError(f"no answer from {self.url}. Check the address and your connection")
+        if status in (200, 404) and not isinstance(answer, dict):
+            raise BiotError(f"{self.url} is not the address of a BioT API. Check it")
         if status == 429 or not isinstance(answer, dict):
             raise BiotError(f"the proxy stopped the sign-in ({status}). Try again in ten minutes")
         if status != 200:

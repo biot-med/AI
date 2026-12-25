@@ -6,7 +6,7 @@ Reads only the project folder. Sends nothing (OB-28). People finish and approve 
 import json
 from datetime import datetime, timezone
 
-from biot_onboard import access, blueprint, plugins, verify
+from biot_onboard import access, blueprint, diagram, plugins, verify
 from biot_onboard import model as m
 from biot_onboard.lint import permanent_choices
 from biot_onboard.plan import keep_names
@@ -25,6 +25,42 @@ KINDS = {
     "patient": "Patient template (additions)",
     "organization-user": "Organization user template",
     "caregiver": "Caregiver template",
+}
+NOTES = {  # in the diagram
+    "device": "Device",
+    "session": "Session",
+    "record": "Record",
+    "command": "Command",
+    "device-alert": "Device alert",
+    "patient-alert": "Patient alert",
+    "patient": "Patient",
+    "organization-user": "Staff role",
+    "caregiver": "Caregiver role",
+}
+ANY = {  # what a link can point to besides the templates of the model
+    "patient": "Any patient",
+    "device": "Any device",
+    "organization": "Any organization",
+    "organization-user": "Any staff member",
+    "caregiver": "Any caregiver",
+}
+TYPES = {  # the words of the wizard. A test compares them with its model.js
+    "label": "Short text",
+    "paragraph": "Long text",
+    "integer": "Whole number",
+    "decimal": "Decimal number",
+    "boolean": "Yes or no",
+    "date": "Date",
+    "date_time": "Date and time",
+    "single_select": "One of a list",
+    "multi_select": "Several of a list",
+    "file": "File",
+    "image": "Image",
+    "waveform": "Waveform",
+    "name": "Person's name",
+    "email": "Email",
+    "phone": "Phone",
+    "address": "Address",
 }
 ROLES = {
     "regular": "General",
@@ -107,6 +143,7 @@ class Handover:
         files = {
             "solution-document.md": self.solution_document(),
             "data-model.md": self.data_model(),
+            "data-model.svg": self.diagram(),
             "erd.mmd": self.erd(),
             "review-request.md": self.review_request(),
             "promotion.md": self.promotion(),
@@ -237,10 +274,10 @@ class Handover:
             *self._plugins(),
             "## 9. Templates (ERD)",
             "The diagram shows the entities and how they refer to each other. Every attribute is "
-            "listed in [data-model.md](data-model.md). It is the customer's responsibility to "
+            "listed in [Data model](data-model.md). It is the customer's responsibility to "
             "complete the access control rules for these templates and to test them. See "
             f"{link('attribute-based-access-control')}.",
-            f"```mermaid\n{self.erd().rstrip()}\n```",
+            "![Diagram of the data model](data-model.svg)",
             "## 10. Open questions",
             bullets(self.open_questions()),
             "## 11. Useful links",
@@ -526,7 +563,7 @@ class Handover:
         return (
             self.names[entity["key"], attribute["key"]],
             attribute.get("label", ""),
-            attribute.get("type", ""),
+            TYPES.get(attribute.get("type"), attribute.get("type", "")),
             ROLES.get(attribute.get("role"), ""),
             yes(attribute.get("required")),
             yes(attribute.get("phi")),
@@ -534,12 +571,8 @@ class Handover:
         )
 
     def erd(self):
-        """Mermaid. Built-in references of BioT are shown only where they carry the model."""
-        lines, relations, outside = ["erDiagram"], [], set()
-        linked = any(
-            r["to"] == "patient" for e in self.of_kind("record") for r in e.get("references", [])
-        )
-        with_patient = bool(self.measurements()) or (self.of_kind("patient") and not linked)
+        """Mermaid, for tools that read a model. People look at `diagram`."""
+        lines = ["erDiagram"]
         for entity in self.model["entities"]:
             name = self.platform_name(entity)
             scope = f" ({entity['scope']})" if entity["kind"] == "record" else ""
@@ -550,21 +583,48 @@ class Handover:
                 label = _plain(attribute.get("label", platform))
                 lines.append(f'        {attribute.get("type", "label")} {platform} "{label}{phi}"')
             lines.append("    }")
+        relations = self._relations()
+        outside = {self.target(one) for one, *_ in relations if one not in self.entities}
+        lines += [f"    {name}" for name in sorted(outside)]
+        for one, many, label, required in relations:
+            start = f"{self.target(one)} {'||' if required else '|o'}"
+            lines.append(f'    {start}--o{{ {self.target(many)} : "{_plain(label)}"')
+        return "\n".join(lines) + "\n"
+
+    def _relations(self):
+        """(one, many, label, required) in keys. Built-in references of BioT are included only
+        where they carry the model."""
+        linked = any(
+            r["to"] == "patient" for e in self.of_kind("record") for r in e.get("references", [])
+        )
+        with_patient = bool(self.measurements()) or (self.of_kind("patient") and not linked)
+        relations = []
+        for entity in self.model["entities"]:
+            key, label = entity["key"], entity["label"]
             if entity.get("of"):
-                parent = self.platform_name(self.entities[entity["of"]])
-                relations.append(f'    {parent} ||--o{{ {name} : "{_plain(entity["label"])}"')
+                relations.append((entity["of"], key, label, True))
             # A session belongs to a patient when BioT stores measurements in it, or when nothing
             # else in the model does.
             if entity["kind"] == "patient-alert" or (entity["kind"] == "session" and with_patient):
-                relations.append(f'    Patient |o--o{{ {name} : "{_plain(entity["label"])}"')
+                relations.append(("patient", key, label, False))
             for reference in entity.get("references", []):
-                target = self.target(reference["to"])
-                if reference["to"] not in self.entities:
-                    outside.add(target)
-                one = "||" if reference.get("required") else "|o"
-                relations.append(f'    {target} {one}--o{{ {name} : "{_plain(reference["label"])}"')
-        lines += [f"    {name}" for name in sorted(outside)]
-        return "\n".join([*lines, *relations]) + "\n"
+                required = bool(reference.get("required"))
+                relations.append((reference["to"], key, reference["label"], required))
+        return relations
+
+    def diagram(self):
+        nodes = []
+        for entity in self.model["entities"]:
+            count = len(entity.get("attributes", []))
+            fields = f"{count} field" if count == 1 else f"{count} fields"
+            note = f"{NOTES[entity['kind']]}, {fields}"
+            nodes.append({**{k: entity[k] for k in ("key", "kind", "label")}, "note": note})
+        relations = self._relations()
+        for key in dict.fromkeys(one for one, *_ in relations):
+            if key not in self.entities:  # it is part of every BioT environment
+                nodes.append({"key": key, "kind": key, "label": ANY[key], "note": "Part of BioT"})
+        title = f"Data model of {self.product}"
+        return diagram.draw(title, nodes, [(one, many) for one, many, *_ in relations])
 
     # Review
 

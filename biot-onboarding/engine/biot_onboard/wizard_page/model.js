@@ -92,6 +92,22 @@ export function fieldLists(profile, entity) {
 
 export const fields = (profile, entity) => fieldLists(profile, entity).flat();
 
+// The links that start from an entity. The patient's are stored with the people.
+export const linksOf = (profile, entity) =>
+  (entity.kind === "patient" ? profile.people.patientReferences : entity.item.references) || [];
+
+function setLinks(profile, entity, links) {
+  if (entity.kind === "patient") profile.people.patientReferences = links;
+  else entity.item.references = links;
+}
+
+function dropLinks(profile, gone) {
+  for (const entity of entities(profile)) {
+    const links = linksOf(profile, entity);
+    if (links.some((link) => gone.includes(link.to))) setLinks(profile, entity, links.filter((link) => !gone.includes(link.to)));
+  }
+}
+
 export function slug(text, taken = []) {
   let key = text.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   if (/^[0-9]/.test(key)) key = `n${key}`; // a name starts with a letter, and a code keeps its digits
@@ -110,7 +126,7 @@ export function renameEntity(profile, entity, label, applied = false) {
   const { item } = entity;
   const before = item.label;
   const all = entities(profile);
-  const references = (profile.records || []).flatMap((record) => record.references || []);
+  const references = all.flatMap((other) => linksOf(profile, other));
   const others = all.filter((other) => other.item !== item).map((other) => other.item);
   if (fresh.has(item) && label.trim()) {
     const key = slug(label, words(others));
@@ -160,31 +176,66 @@ export function addField(profile, entity) {
   return field;
 }
 
-// A link takes its key from what it leads to, also when the user picks another target.
-export function addReference(profile, record) {
-  const targets = linkTargets(profile, record);
-  const target = targets.find((t) => !record.references.some((r) => r.to === t.key)) || targets[0];
-  const reference = { required: false };
-  fresh.add(reference);
-  record.references.push(reference);
-  setTarget(profile, record, reference, target.key);
+// What BioT links by itself: no second link is offered for it.
+const HAS_PATIENT = ["device", "session", "patient-alert"];
+const CAN_BE_LINKED = ["patient", "device", "session", "record", "organization-user", "caregiver"];
+
+export function builtInLinks(profile, entity) {
+  const device = entity.of && entities(profile).find((e) => e.item.key === entity.of);
+  return [
+    ...(device ? [device.item.label] : []),
+    ...(HAS_PATIENT.includes(entity.kind) && profile.people?.patients ? ["Patient"] : []),
+  ];
 }
 
-export function linkTargets(profile, record) {
+export function linkTargets(profile, entity) {
+  const given = [entity.item.key, entity.of, HAS_PATIENT.includes(entity.kind) && "patient"];
   return entities(profile)
-    .filter((e) => ["patient", "device", "session", "record", "organization-user", "caregiver"].includes(e.kind) && e.item !== record)
+    .filter((e) => CAN_BE_LINKED.includes(e.kind) && !given.includes(e.item.key))
     .map((e) => ({ key: e.item.key, label: e.item.label }));
 }
 
-export function setTarget(profile, record, reference, to) {
-  const { label } = linkTargets(profile, record).find((target) => target.key === to);
-  if (fresh.has(reference)) {
-    const others = [...record.references.filter((r) => r !== reference), ...(record.attributes || [])];
-    reference.key = slug(`${label} link`, others.map((other) => other.key));
-  }
+export const linkedFrom = (profile, entity) => entities(profile).flatMap((other) =>
+  linksOf(profile, other).filter((link) => link.to === entity.item.key).map((link) => ({ entity: other, link })));
+
+export function addReference(profile, entity) {
+  const targets = linkTargets(profile, entity);
+  const links = linksOf(profile, entity);
+  const target = targets.find((t) => !links.some((r) => r.to === t.key)) || targets[0];
+  const reference = { required: false };
+  fresh.add(reference);
+  setLinks(profile, entity, [...links, reference]);
+  setTarget(profile, entity, reference, target.key);
+  return reference;
+}
+
+export function removeReference(profile, entity, reference) {
+  setLinks(profile, entity, linksOf(profile, entity).filter((link) => link !== reference));
+}
+
+const linkLabel = (label) => label.slice(0, 36).trim();
+
+function setLinkKey(profile, entity, reference, text) {
+  if (!fresh.has(reference)) return;
+  const others = [...linksOf(profile, entity).filter((r) => r !== reference), ...fields(profile, entity)];
+  reference.key = slug(text, others.map((other) => other.key));
+}
+
+// A link is called like what it leads to, until the user gives it a name of its own.
+export function setTarget(profile, entity, reference, to) {
+  const all = entities(profile);
+  const named = (key) => all.find((e) => e.item.key === key)?.item.label;
+  const own = reference.label && reference.label !== linkLabel(named(reference.to) || "");
   reference.to = to;
-  reference.label = label.slice(0, 36).trim();
   delete reference.reverseLabel;
+  if (own) return;
+  reference.label = linkLabel(named(to));
+  setLinkKey(profile, entity, reference, `${named(to)} link`);
+}
+
+export function renameReference(profile, entity, reference, label) {
+  if (label.trim()) setLinkKey(profile, entity, reference, `${label} link`);
+  reference.label = label;
 }
 
 export function removeField(profile, entity, field) {
@@ -262,12 +313,11 @@ export function removeEntity(profile, entity) {
     gone.push(...(profile.sessions || []).filter((s) => s.of === gone[0]).map((s) => s.key));
     profile.sessions = (profile.sessions || []).filter((s) => s.of !== gone[0]);
   }
-  for (const record of profile.records || []) {
-    if (record.references) record.references = record.references.filter((r) => !gone.includes(r.to));
-  }
+  dropLinks(profile, gone);
 }
 
 export function moveToDevice(profile, entity, key) {
+  setLinks(profile, entity, linksOf(profile, entity).filter((link) => link.to !== key)); // now built in
   if (entity.kind === "session") {
     entity.item.of = key;
     return;
@@ -305,8 +355,12 @@ export function setPatients(profile, stored, start) {
   delete next.people.patientFields;
   delete next.measurements;
   delete next.patientAlerts;
+  delete next.people.patientReferences;
   if (!stored) {
+    const before = (next.records || []).map((record) => record.key);
     next.records = withoutPatient(next.records);
+    const gone = before.filter((key) => !next.records.some((record) => record.key === key));
+    dropLinks(next, ["patient", ...gone]);
     return next;
   }
   next.people.patientFields = structuredClone(start.people.patientFields || []);
@@ -324,6 +378,44 @@ export function setPatients(profile, stored, start) {
     record.references = [...(record.references || []), ...structuredClone(missing)].filter((r) => known.has(r.to));
   }
   return next;
+}
+
+// What a removal takes along: whole boxes, and fields and links of the boxes that stay.
+export function losses(before, after) {
+  const place = (entity) => `${entity.kind}.${entity.item.key}`;
+  const left = new Map(entities(after).map((entity) => [place(entity), entity]));
+  const boxes = [];
+  const parts = [];
+  for (const entity of entities(before)) {
+    const { label } = entity.item;
+    const mine = fields(before, entity);
+    const now = left.get(place(entity));
+    if (!now) {
+      boxes.push({ key: entity.item.key, title: KINDS[entity.kind].title, label, fields: mine.length });
+      continue;
+    }
+    const missing = (old, kept) => old.filter((one) => !kept.some((other) => other.key === one.key));
+    for (const field of missing(mine, fields(after, now))) parts.push({ kind: "field", label: field.label, box: label });
+    for (const link of missing(linksOf(before, entity), linksOf(after, now))) parts.push({ kind: "link", label: link.label, box: label });
+  }
+  return { boxes, parts };
+}
+
+// What a field loses with another type, in words. What the page filled in by itself does not count.
+export function typeLosses(field, type) {
+  const next = structuredClone(field);
+  setType(next, type);
+  const plain = { type: "label" };
+  setType(plain, field.type);
+  const lost = (name) => field[name] !== undefined && next[name] === undefined
+    && JSON.stringify(field[name]) !== JSON.stringify(plain[name]);
+  return [
+    lost("options") && field.options.length > 0 && `Its choices: ${field.options.map((option) => option.label).join(", ")}`,
+    lost("unit") && `Its unit: ${field.unit}`,
+    lost("range") && `Its limits: ${field.range.join(" to ")}`,
+    lost("maxSizeMb") && `Its largest size: ${field.maxSizeMb} MB`,
+    lost("extensions") && `Its file types: ${field.extensions.join(", ")}`,
+  ].filter(Boolean);
 }
 
 // Lines of the map: a part and its device, a record and what it refers to.

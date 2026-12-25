@@ -71,7 +71,8 @@ def _merge(known, given):
 def _entities(known, given, kind, complete, **defaults):
     """Entities of one kind. `attributes` is merged item by item, everything else is replaced.
 
-    A complete profile inherits only what it cannot say: the references of the blueprint.
+    A complete profile inherits only the references: before version 0.4.1 it could not say those of
+    anything but a record.
     """
     by_key = {entity["key"]: entity for entity in known if entity["kind"] == kind}
     result = []
@@ -164,7 +165,7 @@ def fit(blueprint, profile):
     keys = {entity["key"] for entity in kept}
     dropped = {entity["key"] for entity in entities} - keys
     # A reference that the customer wrote stays, so that lint can say what is wrong with it.
-    given = {record["key"] for record in profile.get("records", []) if "references" in record}
+    given = _with_references(profile)
     for entity in kept:
         if "references" in entity and entity["key"] not in given:
             entity["references"] = [r for r in entity["references"] if r["to"] not in dropped]
@@ -178,6 +179,19 @@ def fit(blueprint, profile):
             "portalViews": _fit_views(blueprint["portalViews"], kept),
         },
     )
+
+
+def _with_references(profile):
+    """Keys of the entities whose references the profile lists itself."""
+    people, devices = profile.get("people", {}), profile.get("devices", [])
+    lists = [
+        devices,
+        *(device.get(part, []) for device in devices for part in ("commands", "alerts")),
+        *(profile.get(section, []) for section in ("sessions", "records", "patientAlerts")),
+        *(people.get(section, []) for section in ROLES),
+    ]
+    found = {item["key"] for items in lists for item in items if "references" in item}
+    return found | ({"patient"} if "patientReferences" in people else set())
 
 
 def _without_patients(entities, named):
@@ -242,13 +256,16 @@ def _fit_patient(by_kind, profile, people):
             raise FitError("measurements are stored per patient, so they need people.patients")
         by_kind.pop("patient", None)
         return
-    if "measurements" not in profile and "patientFields" not in people:
+    said = people.keys() & {"patientFields", "patientReferences"}
+    if "measurements" not in profile and not said:
         if people.get("patients") and not by_kind.get("patient"):
             by_kind["patient"] = [{"key": "patient", "kind": "patient", "label": "Patient"}]
         return
     patient = (
         by_kind.get("patient") or [{"key": "patient", "kind": "patient", "label": "Patient"}]
     )[0]
+    if "patientReferences" in people:
+        patient = {**patient, "references": people["patientReferences"]}
     known = patient.get("attributes", [])
     measured = [a for a in known if a.get("role") == "measurement"]
     fields = [a for a in known if a.get("role") != "measurement"]

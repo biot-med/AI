@@ -131,6 +131,11 @@ class VirtualDevice:
         self.run_name = self.device if self.has_device else f"{prefix}_virtual_run"
 
     @property
+    def needs_patient(self):
+        """BioT refuses a session without a patient (SESSION_MISSING_PATIENT_ID, seen live)."""
+        return self.has_device or self.profile["patient"] != "none"
+
+    @property
     def needs_mqtt(self):
         return bool(self.profile["status"])
 
@@ -193,8 +198,9 @@ class VirtualDevice:
                 "session that an earlier run" if self.has_device else "run that an earlier command"
             )
             lines.append(f"continues the {name.split(' ')[2]} {what} began:")
-        if mode != "none":
-            lines.append(f"patient {self.patient}, with an artificial name")
+        if self.needs_patient:
+            reason = "" if mode != "none" else ". BioT keeps no session without a patient"
+            lines.append(f"patient {self.patient}, with an artificial name{reason}")
         if not self.has_device:
             return lines + self._describe_records(chosen)
         if mode == "assigned":
@@ -279,7 +285,7 @@ class VirtualDevice:
         entry = self._open_session(name, start, continued)
         mode = self.profile["patient"]
         patient = None
-        if mode != "none":
+        if self.needs_patient:
             patient = self._patient(organization, templates["patient"], data["patient"])
         if not self.has_device:
             ids = {"organization": organization, "patient": patient}
@@ -289,16 +295,15 @@ class VirtualDevice:
             self.store.save("deployment-record", self.record)
             self.say("run: completed")
             return name
-        wearer = patient if mode == "assigned" else None
         self._device(organization, templates[self.profile["device"]], data["device"])
-        if wearer:
-            self._assign(wearer)
+        if mode == "assigned":
+            self._assign(patient)
         if data["status"]:
             self._status(data["status"], end)
         template = templates[self.profile["session"]]
-        session = self._session(entry, template, start, wearer, data["session"], continued)
+        session = self._session(entry, template, start, patient, data["session"], continued)
         if data["rows"]:
-            self._measurements(data["rows"], session["_id"], wearer, start, end)
+            self._measurements(data["rows"], session["_id"], patient, start, end)
         ids = {
             "organization": organization,
             "patient": patient,
@@ -329,7 +334,7 @@ class VirtualDevice:
             "summary": self._summary(chosen, rows, start, end, seed),
             "records": self._record_bodies(chosen, templates, moments, seed),
         }
-        if self.profile["patient"] != "none":
+        if self.needs_patient:
             data["patient"] = mandatory_values(templates["patient"], self.patient)
         sent = []
         if self.has_device:
@@ -591,7 +596,7 @@ class VirtualDevice:
             body = {
                 "_state": "ACTIVE",
                 "_startTime": iso(start),
-                **({"_patient": {"id": patient}} if patient else {}),
+                "_patient": {"id": patient},
                 **values,
             }
             path = f"/device/v1/devices/{self.device}/usage-sessions/usage-type/{template['name']}"

@@ -19,7 +19,7 @@
         "records",
         "none"
       ],
-      "description": "assigned (default): the device and its session belong to a patient. records: only the records name a patient. none: no patient at all."
+      "description": "assigned (default): the device and its session belong to a patient. records: only the records name a patient. none: no data about a patient. BioT keeps no session without a patient, so a product with a device still gets one artificial patient."
     },
     "sessionMinutes": {
       "type": "number",

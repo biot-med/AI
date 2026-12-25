@@ -25,7 +25,7 @@ SELECT "_ownerOrganization.id" AS organization, count(*) AS analyses,
        count(*) FILTER (WHERE "{column:analysis.input_quality}"
          = {option:analysis.input_quality.rejected}) AS rejected_inputs
 FROM "AnalyticsDB"."{table:analysis}"
-WHERE "__validTo" IS NULL AND "{column:analysis.requested_at}" > now() - interval '30 days'
+WHERE "__validTo" IS NULL AND "_creationTime" > now() - interval '30 days'
 GROUP BY 1;
 
 -- 3. Findings and confidence per version

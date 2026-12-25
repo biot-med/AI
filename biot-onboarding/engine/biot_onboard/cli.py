@@ -178,7 +178,7 @@ def extend(args, store):
     for name in files:
         print(f"  {folder / name}")
     for title in left_out:
-        print(f"Left out, because your model has no such data: {title}")
+        print(f"Left out, because your model lacks this data or marks it as personal: {title}")
     for title in added:
         print(f"Written from your own model: {title}")
     if kept:

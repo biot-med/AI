@@ -431,6 +431,12 @@ class Handover:
                 f"{session['label']}: one use of the {device}"
                 + (f", with a summary of {', '.join(fields)}." if fields else ".")
             )
+        if self.has_device and not self.of_kind("patient"):
+            sessions.append(
+                "BioT refuses a session without a patient. The system registers no patients, so "
+                "each organization gets one patient without personal data, and every session "
+                "names it."
+            )
         if self.measurements():
             sessions.append(f"Measurements during a session: {', '.join(self.measurements())}.")
         if not self.has_device:

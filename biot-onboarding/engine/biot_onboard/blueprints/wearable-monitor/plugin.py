@@ -21,8 +21,15 @@ def work(biot, event):
     sources = {}
     for device, patient, time in event.measured():
         sources.setdefault((device, patient), []).append(time)
+    failed = 0
     for (device, patient), times in sources.items():
-        look(biot, device, patient, min(times), max(times))
+        try:
+            look(biot, device, patient, min(times), max(times))
+        except RuntimeError as error:  # one device must not stop the others
+            biot.log(f"device {device}: {error}")
+            failed += 1
+    if failed:
+        raise RuntimeError(f"{failed} of {len(sources)} devices could not be looked at in full")
     return f"devices looked at: {len(sources)}"
 
 

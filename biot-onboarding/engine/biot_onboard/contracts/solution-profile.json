@@ -93,6 +93,12 @@
               "$ref": "neutral-model.json#/$defs/attribute"
             }
           },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/reference"
+            }
+          },
           "connection": {
             "enum": [
               "mqtt",
@@ -119,6 +125,12 @@
                   "type": "array",
                   "items": {
                     "$ref": "neutral-model.json#/$defs/attribute"
+                  }
+                },
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "neutral-model.json#/$defs/reference"
                   }
                 },
                 "concept": {
@@ -153,6 +165,12 @@
                   "type": "array",
                   "items": {
                     "$ref": "neutral-model.json#/$defs/attribute"
+                  }
+                },
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "neutral-model.json#/$defs/reference"
                   }
                 },
                 "concept": {
@@ -204,6 +222,12 @@
               "$ref": "neutral-model.json#/$defs/attribute"
             }
           },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/reference"
+            }
+          },
           "concept": {
             "$ref": "neutral-model.json#/$defs/key"
           },
@@ -237,6 +261,12 @@
             "type": "array",
             "items": {
               "$ref": "neutral-model.json#/$defs/attribute"
+            }
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "neutral-model.json#/$defs/reference"
             }
           },
           "of": {
@@ -275,6 +305,13 @@
             "$ref": "neutral-model.json#/$defs/attribute"
           }
         },
+        "patientReferences": {
+          "type": "array",
+          "items": {
+            "$ref": "neutral-model.json#/$defs/reference"
+          },
+          "description": "What a patient links to."
+        },
         "organizationUsers": {
           "type": "array",
           "items": {
@@ -292,6 +329,12 @@
                 "type": "array",
                 "items": {
                   "$ref": "neutral-model.json#/$defs/attribute"
+                }
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "$ref": "neutral-model.json#/$defs/reference"
                 }
               },
               "concept": {
@@ -329,6 +372,12 @@
                 "type": "array",
                 "items": {
                   "$ref": "neutral-model.json#/$defs/attribute"
+                }
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "$ref": "neutral-model.json#/$defs/reference"
                 }
               },
               "concept": {

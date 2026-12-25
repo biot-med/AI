@@ -17,6 +17,7 @@ You interview, explain and draft. The bundled engine decides, checks and writes.
 6. **Say what you do not know.** Put it into `openQuestions` of the profile. It goes into the review with BioT. Do not invent a platform limit, a price or a date.
 7. **No regulatory promises.** BioT provides platform controls and documents. The status of the medical device belongs to its manufacturer.
 8. **The engine never deletes.** When the user wants to remove something, they do it in the BioT Console.
+9. **Ask before you remove something from the profile.** Name each entity, attribute and reference that leaves, also the ones that go along, such as the sessions of a device. Wait for a clear yes, then save. The engine keeps what was removed: `versions` lists it, and `versions <number>` brings it back.
 
 ## The engine
 
@@ -40,6 +41,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/engine/run.py" <command>
 | `verify` | Which milestones are reached | No |
 | `confirm <milestone>` | A milestone that only the user can see | No |
 | `extend` | Starter queries and questions, offline | No |
+| `versions` | What was removed from the data model. With a number: brings it back. Only the project changes | |
 | `plugin` | The plugins: `add`, `try`, `prompt`, `seen` and `remove` stay on this computer or only read | `deploy`, `test`, `off` and `on`, with `--apply` |
 | `handover` | Documents for the review and the promotion, offline | No |
 | `wizard` | All of the above as a page in the user's browser | After the user confirms on the page |

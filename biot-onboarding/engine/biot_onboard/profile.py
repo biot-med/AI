@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from biot_onboard import blueprint
 from biot_onboard.schema import check
 
 
@@ -38,3 +39,50 @@ def complexity_flags(profile):
         (weeks is not None and weeks <= 8, "a regulatory submission within eight weeks"),
     ]
     return [reason for flag, reason in checks if flag]
+
+
+def explicit(profile):
+    """The profile with every list written out, so that a form can change one item of it.
+
+    It fits to the same model as before.
+    """
+    entities = blueprint.fit(blueprint.load(profile["blueprint"]), profile)["entities"]
+
+    def items(kind, of=None):
+        found = [e for e in entities if e["kind"] == kind and (of is None or e.get("of") == of)]
+        dropped = {"kind"} | ({"of"} if of is not None else set())
+        return [{k: v for k, v in entity.items() if k not in dropped} for entity in found]
+
+    connections = {d["key"]: d.get("connection") for d in profile.get("devices", [])}
+    devices = []
+    for device in items("device"):
+        if connections.get(device["key"]):
+            device["connection"] = connections[device["key"]]
+        device["commands"] = items("command", device["key"])
+        device["alerts"] = items("device-alert", device["key"])
+        devices.append(device)
+    people = {
+        **profile.get("people", {}),
+        "organizationUsers": items("organization-user"),
+        "caregivers": items("caregiver"),
+    }
+    result = {
+        **profile,
+        "complete": True,
+        "devices": devices,
+        "sessions": items("session"),
+        "records": items("record"),
+        "people": people,
+    }
+    patient = next((e for e in entities if e["kind"] == "patient"), None)
+    if patient:
+        fields = patient.get("attributes", [])
+        people["patients"] = True
+        people["patientFields"] = [a for a in fields if a.get("role") != "measurement"]
+        if "references" in patient:
+            people["patientReferences"] = patient["references"]
+        result["measurements"] = [a for a in fields if a.get("role") == "measurement"]
+        result["patientAlerts"] = items("patient-alert")
+    else:
+        people["patients"] = False
+    return check("solution-profile", result)

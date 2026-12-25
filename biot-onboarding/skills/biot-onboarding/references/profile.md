@@ -62,7 +62,7 @@ A wearable that keeps two of the blueprint's measurements, adds one, and adds a 
 | `patientAlerts` | Alerts about a patient, such as a missed treatment: `key`, `label`, `attributes` |
 | `sessions` | `key`, `label`, `of` (the device's key), `attributes` with the role `summary` |
 | `measurements` | Attributes of the patient over time. BioT stores them only for a device |
-| `people` | `patients` (true or false), `patientFields` (attributes), `organizationUsers` and `caregivers` (each with `key`, `label`, `attributes` and `access`: full or view), `restrictedPersonas` (a list of sentences, such as "Analyst: must not see who the patient is") |
+| `people` | `patients` (true or false), `patientFields` (attributes), `patientReferences` (references), `organizationUsers` and `caregivers` (each with `key`, `label`, `attributes` and `access`: full or view), `restrictedPersonas` (a list of sentences, such as "Analyst: must not see who the patient is") |
 | `organizations` | `levels`, `expectedAtLaunch` |
 | `records` | `key`, `label`, `scope` (organization or global), `attributes`, `references` |
 | `addOns` | `analyticsDb`, `aiStudio`, `fota` |
@@ -99,4 +99,4 @@ For analysts, an age band next to the exact age. This goes into `people`:
 ]
 ```
 
-A reference has `key`, `label`, `to` (the key of another entity, or patient, organization, device, organization-user, caregiver) and `required`.
+A reference has `key`, `label`, `to` (the key of another entity, or patient, organization, device, organization-user, caregiver) and `required`. Every entry that has `attributes` can have `references` too, such as a device that points to its software version. For the patient they are `people.patientReferences`. Only a reference of a record can be `required`. BioT itself links a device to its patient, a session to its device and patient, and a command or an alert to its device, so leave those out.

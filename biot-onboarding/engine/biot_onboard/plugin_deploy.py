@@ -187,10 +187,11 @@ class Deployer:
             return [self._same(key, live)]
         size = sum(map(len, files.values()))
         lines = [
-            f"{item['title']}: {self.live_name(key)}, in {self.env.url}",
-            f"version {config['version']}" + (f", in place of {live['version']}" if live else ""),
-            f"runs {when(item['trigger'], self.workshop.model)}",
-            f"files: {', '.join(files)} ({size / 1000:.0f} kB)",
+            f"the plugin {item['title']}, called {self.live_name(key)} in BioT",
+            f"version {config['version']}"
+            + (f", in place of {live['version']}" if live else ", the first one"),
+            f"it runs by itself {when(item['trigger'], self.workshop.model)}",
+            f"its code: {', '.join(files)} ({size / 1000:.0f} kB)",
         ]
         if replace:
             lines.append(
@@ -203,7 +204,8 @@ class Deployer:
             lines.append("it is turned off now, and it runs again after this")
         if "subscriptions" in config:
             lines.append(
-                "BioT also starts it for such data of other products. It then does nothing"
+                "if other products use this environment, BioT starts it for their data too. It "
+                "leaves that data as it is"
             )
         return lines + notes
 

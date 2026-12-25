@@ -12,7 +12,7 @@
       "name": "biot-onboarding",
       "source": "./biot-onboarding",
       "description": "Self-paced BioT onboarding: describe your device, patient app or algorithm, get a data model, apply it to your environment, send artificial first data and add plugins",
-      "version": "0.4.0"
+      "version": "0.4.1"
     }
   ]
 }

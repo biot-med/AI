@@ -79,6 +79,7 @@ Measurements belong to a patient. A value of the device itself is a status, and 
 - Which records exist beyond sessions, such as questionnaires, prescriptions, consumables or service events?
 - Who fills them in: the staff, the device or the patient? A patient who enters data needs an application, so note it as an open question.
 - Does each organization keep its own, or do all share one list? This cannot change later.
+- What does each part point to? A device may point to its software version, and a session to the staff member who ran it. Add these as `references`.
 
 ## Topic 8: add-ons and plans
 

@@ -273,6 +273,17 @@ def reference_targets(ctx):
                 )
 
 
+@rule("reference-optional")
+def reference_optional(ctx):
+    """The first data makes the device, the session and the patient before any record."""
+    for entity in ctx.model["entities"]:
+        for reference in entity.get("references", []):
+            if entity["kind"] != "record" and reference.get("required"):
+                yield "error", f"{entity['key']}.{reference['key']}", (
+                    "only a record can require a link. Make this one optional"
+                )
+
+
 @rule("one-patient-template")
 def one_patient_template(ctx):
     patients = [e["key"] for e in ctx.model["entities"] if e["kind"] == "patient"]
@@ -429,8 +440,8 @@ def personal_data_is_phi(ctx):
             )
         elif attribute.get("type") in DETAIL_TYPES and "phi" in attribute:
             yield "warning", where, (
-                "dates and free text about one patient usually count as personal data. Set phi to "
-                "true unless you are sure. It cannot change later"
+                "dates and free text about one patient usually count as personal data (phi). "
+                "Mark them as such unless you are sure. It cannot change later"
             )
 
 

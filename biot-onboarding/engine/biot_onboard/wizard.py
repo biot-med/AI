@@ -28,13 +28,14 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from biot_onboard import blueprint, cli, lint, plugins, verify
+from biot_onboard import blueprint, cli, lint, plugins, verify, versions
 from biot_onboard import extend as extras
 from biot_onboard import handover as drafts
 from biot_onboard import profile as profiles
 from biot_onboard.env import LOGINS, BiotError, ExistingEnvironment
 from biot_onboard.model import names as platform_names
 from biot_onboard.plan import PlanError
+from biot_onboard.profile import explicit
 from biot_onboard.record import Store
 from biot_onboard.schema import SchemaError, check
 from biot_virtual_device import mqtt
@@ -59,6 +60,7 @@ HEADERS = {
 }
 KEY_HEADER = "X-Wizard-Key"
 VERSION_HEADER = "X-Wizard-Version"  # of the profile that a change started from
+REMOVAL_HEADER = "X-Wizard-Removal"  # the user said yes to a removal
 LARGEST_REQUEST = 1_000_000
 IDLE_SECONDS = 2 * 3600  # an open page asks once a minute, so this means that it is closed
 PLUGIN_STEPS = (
@@ -80,53 +82,6 @@ class Refused(Exception):
         self.status = status
 
 
-def explicit(profile):
-    """The profile with every list written out, so that a form can change one item of it.
-
-    It fits to the same model as before.
-    """
-    entities = blueprint.fit(blueprint.load(profile["blueprint"]), profile)["entities"]
-
-    def items(kind, of=None):
-        found = [e for e in entities if e["kind"] == kind and (of is None or e.get("of") == of)]
-        # Only a record's references are answers. The others come from the blueprint by the key.
-        dropped = {"kind"} | ({"of"} if of is not None else set())
-        dropped |= {"references"} if kind != "record" else set()
-        return [{k: v for k, v in entity.items() if k not in dropped} for entity in found]
-
-    connections = {d["key"]: d.get("connection") for d in profile.get("devices", [])}
-    devices = []
-    for device in items("device"):
-        if connections.get(device["key"]):
-            device["connection"] = connections[device["key"]]
-        device["commands"] = items("command", device["key"])
-        device["alerts"] = items("device-alert", device["key"])
-        devices.append(device)
-    people = {
-        **profile.get("people", {}),
-        "organizationUsers": items("organization-user"),
-        "caregivers": items("caregiver"),
-    }
-    result = {
-        **profile,
-        "complete": True,
-        "devices": devices,
-        "sessions": items("session"),
-        "records": items("record"),
-        "people": people,
-    }
-    patient = next((e for e in entities if e["kind"] == "patient"), None)
-    if patient:
-        fields = patient.get("attributes", [])
-        people["patients"] = True
-        people["patientFields"] = [a for a in fields if a.get("role") != "measurement"]
-        result["measurements"] = [a for a in fields if a.get("role") == "measurement"]
-        result["patientAlerts"] = items("patient-alert")
-    else:
-        people["patients"] = False
-    return check("solution-profile", result)
-
-
 FIELD_WORDS = {
     "label": "the name",
     "description": "the description",
@@ -135,6 +90,7 @@ FIELD_WORDS = {
     "extensions": "the list of file types",
     "maxSizeMb": "the largest size",
     "references": "the list of links",
+    "patientReferences": "the list of links",
 }
 PROBLEM_WORDS = (
     (r"^is shorter than 1$", "is empty"),
@@ -347,6 +303,7 @@ class Wizard:
             "connectedTo": state.get("apiUrl"),
             "profile": explicit(settled) if settled else None,
             "version": version_of(profile),
+            "removed": versions.listed(self.store),
             "preview": self._shown_preview(),
             "readOnly": self.read_only,
             "plan": self._plan(),
@@ -360,6 +317,9 @@ class Wizard:
 
     def _milestones(self):
         reached = cli.reached(self.store)
+        # A check of another address says nothing about the one that is in use now.
+        if self.store.state().get("apiUrl") != self._login()["address"]:
+            reached = {name: entry for name, entry in reached.items() if name != "M1"}
         return [
             {
                 **item,
@@ -409,7 +369,7 @@ class Wizard:
         if self.job and self.job.code is None:
             raise Refused(409, "Another action is still running. Wait until it has finished")
 
-    def save_profile(self, profile, version=None):
+    def save_profile(self, profile, version=None, removal=False):
         with self._lock:
             self._idle()
             saved = self.store.load("solution-profile")
@@ -428,9 +388,23 @@ class Wizard:
                         "The data model is in the environment already, so its "
                         "starting point and its names cannot change any more",
                     )
+            versions.keep(self.store, profile, sure=removal)
             self.store.save("solution-profile", profile)
-            # They depend on the model: a product without a device needs fewer of them.
-            return {**seen, "version": version_of(profile), "milestones": self._milestones()}
+            return {
+                **seen,
+                "version": version_of(profile),
+                "removed": versions.listed(self.store),
+                # They depend on the model: a product without a device needs fewer of them.
+                "milestones": self._milestones(),
+            }
+
+    def bring_back(self, name, version=None):
+        """Puts back what a removal took. What this replaces can come back in the same way."""
+        try:
+            profile, lost = versions.back(self.store, name)
+        except versions.CannotReturn as error:
+            raise Refused(409, str(error)) from error
+        return {**self.save_profile(profile, version, removal=True), "lostLinks": lost}
 
     def login(self, answers):
         with self._lock:
@@ -448,7 +422,7 @@ class Wizard:
             user, password = LOGINS[answers["login"]]
             values |= {user: answers.get("user"), password: answers.get("password")}
             save_login(self.env_file, values)
-        return {"login": self._login()}
+        return {"login": self._login(), "milestones": self._milestones()}
 
     def _commands(self, action, options):
         """The commands of an action. What needs a yes is refused here without one."""
@@ -689,7 +663,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/look":
             return wizard.look(body)
         if path == "/api/profile":
-            return wizard.save_profile(body, self.headers.get(VERSION_HEADER))
+            removal = self.headers.get(REMOVAL_HEADER) == "yes"
+            return wizard.save_profile(body, self.headers.get(VERSION_HEADER), removal)
+        if path == "/api/bring-back":
+            return wizard.bring_back(body.get("id"), self.headers.get(VERSION_HEADER))
         if path == "/api/login":
             return wizard.login(body)
         if path == "/api/run":

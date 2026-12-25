@@ -125,7 +125,38 @@ function toast(text, action) {
   box.replaceChildren(text, ...(action ? [button(action[0], () => { hideToast(); action[1](); }, { kind: "quiet" })] : []));
   box.hidden = false;
   toastHasAction = Boolean(action);
-  toastTimer = setTimeout(hideToast, 8000);
+  // An undo stays until the next change, so that a removal by accident can be noticed later.
+  if (!action) toastTimer = setTimeout(hideToast, 8000);
+}
+
+// Asks before something is removed. Only the button that names the removal says yes: the focus
+// starts on "Keep it", and Escape keeps it too.
+function sure(title, { text, lost = [], yes, keep = "Keep it" }) {
+  return new Promise((answer) => {
+    const box = h("dialog", { class: "sure", "aria-labelledby": "sure-title" },
+      h("h2", { id: "sure-title" }, title),
+      text && h("p", {}, text),
+      lost.length > 0 && [h("p", {}, "This goes with it:"), h("ul", {}, lost.map((line) => h("li", {}, line)))],
+      app.state.objects.length > 0 && h("p", { class: "muted" }, "This changes your project only. The wizard never deletes anything in BioT."),
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "button", autofocus: true, onclick: () => box.close() }, keep),
+        h("button", { type: "button", class: "button danger", onclick: () => box.close("yes") }, yes)));
+    box.addEventListener("close", () => { box.remove(); answer(box.returnValue === "yes"); });
+    document.body.append(box);
+    box.showModal();
+  });
+}
+
+const several = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+
+// The losses as lines for `sure`. The box that the title names is not repeated.
+function lossLines({ boxes, parts }, named) {
+  const own = boxes.find((box) => box.key === named);
+  return [
+    own?.fields > 0 && `Its ${several(own.fields, "field")}`,
+    ...boxes.filter((box) => box !== own).map((box) => `${box.title} “${box.label}”${box.fields ? ` with ${several(box.fields, "field")}` : ""}`),
+    ...parts.map((part) => `The ${part.kind} “${part.label}” of ${part.box}`),
+  ].filter(Boolean);
 }
 
 // The other side
@@ -197,8 +228,15 @@ async function save() {
 }
 
 async function saveProfile(profile) {
-  const seen = await call("/api/profile", profile, { "X-Wizard-Version": app.state.version });
+  const said = app.removal;
+  const seen = await call("/api/profile", profile, { "X-Wizard-Version": app.state.version, ...(said && { "X-Wizard-Removal": "yes" }) });
+  if (said === app.removal) app.removal = null;
+  return saved(seen);
+}
+
+function saved(seen) {
   app.state.version = seen.version;
+  app.state.removed = seen.removed;
   app.state.milestones = seen.milestones;
   app.state.preview = null;
   if (app.state.plan) app.state.plan.current = false;
@@ -351,9 +389,21 @@ function drawRail() {
   const list = rail.querySelector("ol");
   const current = rail.querySelector("[aria-current]");
   if (current) list.scrollLeft = current.offsetLeft - 16;
-  const { login } = app.state;
-  document.getElementById("place").textContent = [login.address && new URL(login.address).host, app.state.readOnly && "read-only"].filter(Boolean).join(", ");
+  const place = placeName();
+  document.getElementById("place").textContent = [place && (place === LOCAL ? capital(place) : `Environment: ${place}`), app.state.readOnly && "read-only"].filter(Boolean).join(", ");
 }
+
+// Which environment it is: a customer can have one for development and one for production.
+const LOCAL = "test environment on this computer";
+
+function placeName() {
+  const address = app.state.login.address || app.state.connectedTo;
+  if (!address) return "";
+  const { host, hostname } = new URL(address);
+  return hostname === "localhost" || hostname === "[::1]" || /^127(\.\d+){3}$/.test(hostname) ? LOCAL : host;
+}
+
+const environment = () => ["your BioT environment", placeName() && [" (", h("strong", {}, placeName()), ")"]];
 
 async function go(id) {
   if (app.saving && !(await save())) {
@@ -437,6 +487,7 @@ function loginForm(login, { withAddress, action, after }) {
     await attempt(async () => {
       const answer = await call("/api/login", { login, address: address.value, user: user.value.trim(), password: password.value });
       app.state.login = answer.login;
+      app.state.milestones = answer.milestones; // another address is not connected yet
       if (answer.login.problem) throw new Error(answer.login.problem);
       app.sticky.otherLogin = app.sticky.otherSiteLogin = false;
       await after();
@@ -456,20 +507,21 @@ function drawConnect() {
   const { login, capabilities } = app.state;
   const ready = login.developer && !login.problem;
   const connect = () => run("connect");
-  const connected = reached("M1") && capabilities && app.state.connectedTo === login.address;
+  const connected = reached("M1") && capabilities;
   const analytics = capabilities?.analyticsDb?.activationState;
   const problem = h("div");
   return [
     heading("Connect to your BioT environment", "Use your development environment. Connecting only reads: it checks your login, the version and the add-ons."),
     login.problem && note("error", "The saved login cannot be used", h("p", {}, login.problem)),
-    connected && !app.sticky.otherLogin && note("done", `Connected to ${new URL(login.address).host}`,
+    connected && !app.sticky.otherLogin && note("done", "Connected to your BioT environment",
       h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "Address"), h("dd", {}, placeName())),
         h("div", {}, h("dt", {}, "BioT version"), h("dd", {}, capabilities.biotVersion || "Unknown")),
         h("div", {}, h("dt", {}, "Portal pages"), h("dd", {}, capabilities.portalBuilder ? "Set by the wizard" : "Set by you, with steps from the wizard")),
         h("div", {}, h("dt", {}, "Analytics DB"), h("dd", {}, analytics?.startsWith("ACTIVE") ? "Active" : "Not available. It is an add-on")))),
     ready && !app.sticky.otherLogin
       ? h("section", { class: "panel" },
-        h("p", {}, connected ? "The login comes from " : "There is a saved login for ", !connected && h("strong", {}, new URL(login.address).host), !connected && " in ", h("code", {}, login.path), "."),
+        h("p", {}, connected ? "The login comes from " : ["There is a saved login for ", environment(), " in "], h("code", {}, login.path), "."),
         problem,
         h("div", { class: "actions" },
           button(connected ? "Check again" : "Connect", connect, { kind: connected ? "secondary" : "primary" }),
@@ -567,10 +619,23 @@ function drawProduct() {
       const full = (await call("/api/look", start)).profile;
       next = M.setPatients(profile && !switched() ? next : { ...full, ...next, people: { ...full.people, ...next.people } }, draft.patients, full);
     }
+    let tell = null;
+    if (profile) {
+      const { profile: full } = await call("/api/look", next);
+      const lost = lossLines(M.losses(profile, switched() ? {} : full));
+      if (lost.length) {
+        const [title, text, yes, done] = switched()
+          ? ["Replace your data model?", "Another starting point replaces all of it, also what you added or changed.", "Replace it", "Your data model is replaced"]
+          : ["Remove everything about patients?", "BioT then stores no patients for this product.", "Remove it", "Everything about patients is removed"];
+        if (!(await sure(title, { text, lost, yes }))) return false;
+        tell = remember(done);
+      }
+    }
     const seen = await saveProfile(next);
     Object.assign(app, { seen, profile: seen.profile, problem: null, saving: false });
     dropProduct();
     app.selected = null;
+    tell?.();
     return true;
   };
 
@@ -625,6 +690,7 @@ const saveState = () => live("p", { class: "save-state", role: "status" }, () =>
   app.problem ? [icon("alert"), "Not saved"] : app.saving ? "Saving…" : [icon("check"), "Saved"]);
 
 function remember(text) {
+  app.removal = {}; // the next save keeps what the user has just agreed to remove
   const before = structuredClone(app.profile);
   const selected = app.selected;
   return () => toast(text, ["Undo", () => {
@@ -640,8 +706,9 @@ function drawModel() {
   const chosen = all.find((e) => e.item.key === app.selected) || all.find((e) => e.kind === "device") || all.find((e) => e.kind === "record") || all[0];
   app.selected = chosen?.item.key;
   return [
-    heading("Shape your data model", "Each box is something BioT stores. Choose one to see and change its fields. The lines show what belongs together."),
+    heading("Shape your data model", "Each box is something BioT stores. Choose one to see and change its fields. The lines show what belongs together. To connect two boxes, choose one and add a link."),
     modelMap(all),
+    live("div", {}, removedParts),
     !M.hasDevice(app.profile) && h("p", { class: "map-note" }, "This product has no device, so there are no sessions or measurements over time. ",
       h("button", { type: "button", class: "link", onclick: () => addEntity("device") }, "Add a device type"), " if you need them."),
     M.hasDevice(app.profile) && productOf(app.profile.blueprint) === "app" && h("p", { class: "map-note" }, "BioT stores each installation of your app as a device. Its sessions and readings belong to it."),
@@ -654,6 +721,45 @@ function drawModel() {
       return true;
     } }),
   ];
+}
+
+// What was removed and is still missing. It is kept in the project, so it outlasts Undo.
+function removedParts() {
+  const { removed } = app.state;
+  if (!removed?.length) return false;
+  const open = app.removedOpen || false;
+  const day = (at) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return h("details", { class: "removed", open, ontoggle: (event) => { app.removedOpen = event.target.open; } },
+    h("summary", {}, `Removed parts (${removed.length})`),
+    h("p", { class: "muted" }, "Bring back what you removed. Your later changes stay."),
+    h("ul", {}, removed.map((item) => {
+      const more = item.lines.filter((line) => line !== item.title);
+      return h("li", {},
+        h("div", {},
+          h("strong", {}, item.title),
+          h("p", { class: "muted" }, `Removed ${day(item.at)}`),
+          more.length > 0 && h("p", { class: "muted" }, "With it: ", more.join(", "))),
+        button("Bring it back", () => bringBack(item), { "aria-label": `Bring back ${item.title}` }));
+    })));
+}
+
+async function bringBack(item) {
+  if (!(await save())) {
+    toast("Your last change is not saved. Correct it first");
+    return;
+  }
+  if (item.whole && !(await sure("Bring back your earlier data model?", {
+    text: "It replaces the one you have now. That one then moves to “Removed parts”.", yes: "Bring it back", keep: "Keep this one",
+  }))) return;
+  await attempt(async () => {
+    const seen = await call("/api/bring-back", { id: item.id }, { "X-Wizard-Version": app.state.version });
+    saved(seen);
+    Object.assign(app, { seen, profile: seen.profile, problem: null });
+    if (item.whole) app.selected = null;
+    draw({ keep: true });
+    const lost = seen.lostLinks.length ? `, without the link ${seen.lostLinks.join(", ")}: what it leads to is not in the model any more` : "";
+    toast(item.whole ? "Your earlier data model is back" : `${item.title} is back${lost}`);
+  });
 }
 
 function choose(key) {
@@ -694,7 +800,7 @@ function modelMap(all) {
       }),
       Object.keys(M.KINDS).filter((kind) => M.KINDS[kind].column === name && canAdd(kind)).map((kind) =>
         h("button", { type: "button", class: "add", onclick: () => addEntity(kind) }, icon("plus"), M.KINDS[kind].add)))));
-  const parts = all.map((e) => ({ key: e.item.key, of: e.of, references: e.item.references || app.seen?.entities.find((s) => s.key === e.item.key)?.references }));
+  const parts = all.map((e) => ({ key: e.item.key, of: e.of, references: M.linksOf(app.profile, e) }));
   const column = Object.fromEntries(all.map((e) => [e.item.key, columns.findIndex(([name]) => name === M.KINDS[e.kind].column)]));
   // A line to the next column runs between them. A longer one has a lane of its own above the
   // boxes, so that no line passes behind a box it has nothing to do with.
@@ -757,7 +863,11 @@ function entityEditor(entity) {
     h("header", { class: "editor-head" },
       h("h2", {}, shape.title),
       saveState(),
-      !isPatient && button(`Remove ${shape.title.toLowerCase()}`, () => {
+      !isPatient && button(`Remove ${shape.title.toLowerCase()}`, async () => {
+        const rest = structuredClone(app.profile);
+        M.removeEntity(rest, M.entities(rest).find((e) => e.kind === kind && e.item.key === item.key));
+        const lost = lossLines(M.losses(app.profile, rest), item.key);
+        if (!(await sure(`Remove ${item.label}?`, { lost, yes: `Remove ${shape.title.toLowerCase()}` }))) return;
         const tell = remember(`${item.label} is removed`);
         M.removeEntity(app.profile, entity);
         app.selected = null;
@@ -779,8 +889,9 @@ function entityEditor(entity) {
       kind === "record" && field("Who sees these records?", select(item.scope || "organization", [["organization", "Each organization keeps its own"], ["global", "All organizations share one list"]], (value) => { item.scope = value; changed(); }), { hint: "This cannot change after you apply." }),
       field("What is it?", input(item.description, (value) => { put(item, "description", value.trim()); changed(); }), { wide: true, hint: "One sentence for the solution document." })),
     M.isRole(kind) && h("p", { class: "muted" }, "Set finer rules, such as hiding one field, after you apply: in the BioT Console, under Access Control."),
-    fieldTable(entity),
-    kind === "record" && referenceTable(entity));
+    linkPart(entity),
+    h("h3", {}, "Fields"),
+    fieldTable(entity));
 }
 
 function fieldTable(entity) {
@@ -799,7 +910,17 @@ function fieldTable(entity) {
         h("td", {}, input(f.label, (value) => { M.renameField(app.profile, entity, f, value, modelApplied()); changed(); }, { maxlength: 36, "aria-label": "Field name" }),
           live("small", { class: "platform-name" }, () => app.seen?.names[`${entity.item.key}.${f.key}`] || "")),
         shape.roles.length > 1 && h("td", {}, select(f.role, shape.roles.map((role) => [role, M.ROLES[role]]), (value) => { M.setRole(app.profile, entity, f, value); redraw(); }, { "aria-label": `Purpose of ${f.label}` })),
-        h("td", {}, select(f.type, Object.entries(M.TYPES), (value) => { M.setType(f, value); redraw(); }, { "aria-label": `Type of ${f.label}` })),
+        h("td", {}, select(f.type, Object.entries(M.TYPES), async (value) => {
+          const lost = M.typeLosses(f, value);
+          if (lost.length && !(await sure(`Change the type of ${f.label}?`, { lost, yes: "Change the type", keep: "Keep the type" }))) {
+            draw({ keep: true });
+            return;
+          }
+          const tell = lost.length ? remember(`The type of ${f.label} is changed`) : null;
+          M.setType(f, value);
+          redraw();
+          tell?.();
+        }, { "aria-label": `Type of ${f.label}` })),
         h("td", { class: "numbers" }, M.isNumber(f) && [
           input(f.unit, (value) => { put(f, "unit", value.trim()); changed(); }, { "aria-label": `Unit of ${f.label}`, placeholder: "Unit", class: "unit" }),
           input(range[0], setRange(0), { type: "number", step: "any", "aria-label": `Smallest ${f.label}`, placeholder: "Min" }),
@@ -809,7 +930,8 @@ function fieldTable(entity) {
           input((f.extensions || []).join(", "), (value) => { put(f, "extensions", list(value.toLowerCase().replaceAll(".", ""))); changed(); }, { "aria-label": `File types of ${f.label}, separated by commas`, placeholder: "pdf, jpg", class: "file-types" })],
         M.hasChoices(f) && input((f.options || []).map((o) => o.label).join(", "), (value) => { M.setChoices(f, value); changed(); }, { "aria-label": `Choices of ${f.label}, separated by commas`, placeholder: "Choices, with commas" })),
         h("td", { class: "center" }, h("input", { type: "checkbox", checked: f.phi, "aria-label": `${f.label} is personal health data`, onchange: (e) => { f.phi = e.target.checked; redraw(); } })),
-        h("td", { class: "center" }, h("button", { type: "button", class: "remove", "aria-label": `Remove ${f.label}`, onclick: () => {
+        h("td", { class: "center" }, h("button", { type: "button", class: "remove", "aria-label": `Remove ${f.label}`, onclick: async () => {
+          if (!(await sure(`Remove the field ${f.label}?`, { text: `It leaves ${entity.item.label}, with everything you set for it.`, yes: "Remove field" }))) return;
           const tell = remember(`${f.label} is removed`);
           M.removeField(app.profile, entity, f);
           redraw();
@@ -839,35 +961,54 @@ function fieldTable(entity) {
   ];
 }
 
-function referenceTable(entity) {
-  const record = entity.item;
-  const targets = M.linkTargets(app.profile, record).map(({ key, label }) => [key, label]);
-  const references = record.references || (record.references = []);
+// A link can also lead to every entity of a type. The page keeps such a link but offers none.
+const ANY = { patient: "Any patient", device: "Any device", organization: "Any organization", "organization-user": "Any staff member", caregiver: "Any caregiver" };
+
+// What the entity links to, by itself and by the user, and what links to it.
+function linkPart(entity) {
+  const { item, kind } = entity;
+  const targets = M.linkTargets(app.profile, entity).map(({ key, label }) => [key, label]);
+  const links = M.linksOf(app.profile, entity);
+  const builtIn = M.builtInLinks(app.profile, entity);
+  const from = M.linkedFrom(app.profile, entity);
   const redraw = () => { changed(); draw({ keep: true }); };
-  return [
-    h("h3", {}, "Belongs to"),
-    references.map((reference) => h("div", { class: "reference" },
-      select(reference.to, targets, (value) => {
-        M.setTarget(app.profile, record, reference, value);
-        redraw();
-      }, { "aria-label": "Belongs to" }),
-      tick("Required", reference.required, (value) => { reference.required = value; changed(); }),
-      h("button", { type: "button", class: "remove", "aria-label": `Remove the link to ${reference.label}`, onclick: () => { references.splice(references.indexOf(reference), 1); redraw(); } }, icon("cross")))),
-    targets.length > 0 && h("button", { type: "button", class: "add", onclick: () => {
-      M.addReference(app.profile, record);
+  const line = (link) => h("div", { class: "reference" },
+    field("Links to", select(link.to, targets.some(([key]) => key === link.to) ? targets : [[link.to, ANY[link.to] || link.to], ...targets], (value) => { M.setTarget(app.profile, entity, link, value); redraw(); })),
+    h("div", {},
+      field("Name of the link", input(link.label, (value) => { M.renameReference(app.profile, entity, link, value); changed(); }, { maxlength: 36 })),
+      live("small", { class: "platform-name" }, () => app.seen?.names[`${item.key}.${link.key}`] || "")),
+    kind === "record" && tick("Required", link.required, (value) => { link.required = value; changed(); }),
+    h("button", { type: "button", class: "remove", "aria-label": `Remove the link ${link.label}`, onclick: async () => {
+      const target = targets.find(([key]) => key === link.to)?.[1] || ANY[link.to] || link.to;
+      if (!(await sure(`Remove the link ${link.label}?`, { text: `${item.label} then no longer links to ${target}. Both stay in the model.`, yes: "Remove link" }))) return;
+      const tell = remember(`The link ${link.label} is removed`);
+      M.removeReference(app.profile, entity, link);
       redraw();
-    } }, icon("plus"), "Add a link"),
-  ];
+      tell();
+    } }, icon("cross")));
+  return h("div", { class: "links" },
+    h("h3", {}, "Links"),
+    builtIn.length > 0 && h("p", { class: "muted" }, `Linked by BioT itself: ${builtIn.join(", ")}`),
+    kind === "patient" && M.hasDevice(app.profile) && h("p", { class: "muted" }, "BioT itself links devices and sessions to the patient."),
+    !links.length && !builtIn.length && !from.length && kind !== "patient" && h("p", { class: "muted" }, "No links yet. A link connects this to another box, such as a device to its software version."),
+    links.map(line),
+    from.length > 0 && h("p", { class: "muted" }, "Linked from ", from.map(({ entity: other }, index) => [
+      index > 0 && ", ",
+      h("button", { type: "button", class: "link", onclick: () => choose(other.item.key) }, other.item.label)])),
+    targets.length > 0 && h("button", { type: "button", class: "add", onclick: () => {
+      M.addReference(app.profile, entity);
+      redraw();
+      [...document.querySelectorAll(".links select")].at(-1).focus();
+    } }, icon("plus"), "Add a link"));
 }
 
-// One line for each message, with every place that it is about.
 function findingList(found) {
   const all = M.entities(app.profile);
   const lines = new Map();
   for (const f of found) {
     const [key, name] = f.where.split(/[./ ]/);
     const entity = all.find((e) => e.item.key === key);
-    const part = entity && [...M.fields(app.profile, entity), ...(entity.item.references || [])]
+    const part = entity && [...M.fields(app.profile, entity), ...M.linksOf(app.profile, entity)]
       .find((p) => p.key === name || app.seen?.names[`${key}.${p.key}`] === name);
     if (!lines.has(f.message)) lines.set(f.message, new Map());
     const places = lines.get(f.message);
@@ -982,12 +1123,32 @@ function actionGroup(title, text, actions) {
     }));
 }
 
+const IN_PLACE = "in place"; // as in plan.py
+
+// What needs no change. A role can be here twice: as a template and with its access rule.
+function inPlace(actions, all) {
+  if (!actions.length) return null;
+  const group = (action) => {
+    if (action.target === "patient") return "Patient template";
+    if (action.target.includes("/")) return "Portal pages";
+    return action.target.endsWith("_view_only") ? "Access rules" : "Templates";
+  };
+  const count = `${plural(actions.length, "part")} of your model ${actions.length === 1 ? "is" : "are"} in place`;
+  return h("details", { class: "group quiet-group" },
+    h("summary", {}, all ? (actions.length === 1 ? count : `All ${count}`) : `${count} already`),
+    ["Templates", "Patient template", "Access rules", "Portal pages"].map((title) => {
+      const mine = actions.filter((action) => group(action) === title);
+      return mine.length > 0 && [
+        h("h3", {}, title, h("span", { class: "count" }, String(mine.length))),
+        h("ul", { class: "names" }, mine.map((action) => h("li", {}, title === "Patient template" ? "Your fields" : actionTitle(action))))];
+    }));
+}
+
 function drawApply() {
   const { plan } = app.state;
-  const host = new URL(app.state.login.address || app.state.connectedTo).host;
   const compare = (kind) => button(plan ? "Compare again" : "Compare with my environment", () => run("plan", {}, { top: true }), { kind });
   const top = [
-    heading("Review and apply", `The wizard compares your data model with ${host} and shows every change before it makes one.`),
+    heading("Review and apply", "The wizard compares your data model with your BioT environment and shows every change before it makes one."),
     progress("plan", "apply", "verify"),
   ];
   if (!plan || !plan.current) {
@@ -1008,6 +1169,7 @@ function drawApply() {
   const later = conflicts.filter(mine);
   const foreign = conflicts.filter((action) => !mine(action));
   const after = kinds("manual_view");
+  const left = kinds("skip").filter((action) => action.reason !== IN_PLACE);
   const agreed = app.sticky.agreed?.plan === plan.hash ? app.sticky.agreed : (app.sticky.agreed = { plan: plan.hash, permanent: false, patient: false });
   const others = plan.writes - patient.length;
   const count = () => others + (agreed.patient ? patient.length : 0);
@@ -1016,7 +1178,7 @@ function drawApply() {
   return [...top,
     applied
       ? note("done", reached("M2") ? "Your data model is in the environment" : "Nothing is left to change", h("p", {}, "Every template, field, access rule and view that the wizard can set is there."), h("div", { class: "actions" }, compare(), !reached("M2") && button("Check the result", () => run("verify"), { kind: "primary" })))
-      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), running() || !plan.writes ? ` for ${host}.` : plan.touched || kinds("skip").some((a) => a.target !== "patient") ? ` for ${host}. A part of the model is there already.` : ` for ${host}. Nothing is changed yet.`), compare()),
+      : h("div", { class: "plan-line" }, h("p", {}, h("strong", {}, plan.writes ? plural(plan.writes, "change") : "Nothing can be applied"), " for your BioT environment.", running() || !plan.writes ? "" : plan.touched || kinds("skip").some((a) => a.target !== "patient") ? " A part of the model is there already." : " Nothing is changed yet."), compare()),
     later.length > 0 && note("error", "This cannot change any more", h("p", {}, "It is in the environment already, and BioT keeps the type, purpose, personal data mark, limits and choices of a field for good. Set it back in “Data model”, or add a new field in its place.")),
     foreign.length > 0 && note("error", "Something with the same name is in the way", h("p", {}, "This project did not create it, so the wizard does not touch it. ", app.state.objects.some((o) => o.kind === "template") ? "Change the name of your field, or ask the owner of the environment." : "Choose another prefix in “Your product”, or ask the owner of the environment.")),
     wrong.length > 0 && note("error", "The data model has errors", findingList(wrong)),
@@ -1034,7 +1196,8 @@ function drawApply() {
     actionGroup("Portal pages", null, kinds("configure_view")),
     actionGroup("For you to do in the BioT Console", "This environment cannot set portal pages for you. Follow these steps, then confirm below.", after),
     after.length > 0 && !reached("M8") && applied && h("div", { class: "actions" }, button("I have set the portal pages", () => run("confirm", { milestone: "M8", note: "set by hand" }))),
-    kinds("skip").length > 0 && h("details", { class: "group quiet-group" }, h("summary", {}, `${plural(kinds("skip").length, "part")} of your model ${kinds("skip").length === 1 ? "is" : "are"} there already`), h("ul", { class: "names" }, kinds("skip").map((a) => h("li", {}, actionTitle(a), h("span", { class: "muted" }, ` ${a.reason}`))))),
+    inPlace(kinds("skip").filter((a) => a.reason === IN_PLACE), applied && !left.length),
+    actionGroup("Left as it is", null, left),
     !applied && !conflicts.length && !wrong.length && h("section", { class: "consent permanent" },
       h("h2", {}, "Before you apply"),
       plan.permanent.length > 0 && [
@@ -1044,8 +1207,9 @@ function drawApply() {
       patient.length > 0 && tick("Also add my fields to the Patient template", agreed.patient, mark("patient"),
         { hint: app.profile.environment?.shared ? "Other projects in this environment see these fields too." : "Measurements need them. Without them, first data cannot be stored." }),
       app.state.readOnly && h("p", {}, "This wizard was started read-only, so it cannot apply."),
-      live("div", { class: "actions" }, () => button(count() ? `Apply ${plural(count(), "change")} to ${host}` : "Nothing is selected", () =>
-        run("apply", { confirmed: true, plan: plan.hash, permanent: agreed.permanent, patientTemplate: agreed.patient }, { top: true }), { kind: "primary", disabled: !ready() }))),
+      live("div", { class: "actions" }, () => [button(count() ? `Apply ${plural(count(), "change")} to your BioT environment` : "Nothing is selected", () =>
+        run("apply", { confirmed: true, plan: plan.hash, permanent: agreed.permanent, patientTemplate: agreed.patient }, { top: true }), { kind: "primary", disabled: !ready() }),
+      h("span", { class: "muted" }, placeName())])),
     foot("data", { disabled: Boolean(stepOf("data").needs()) }),
   ];
 }
@@ -1088,6 +1252,7 @@ function drawData() {
   const who = isApp ? "virtual app" : "virtual device";
   const { patients } = app.profile.people;
   const again = sent;
+  const simulated = placeName() === LOCAL;
   const ready = organization && login.organization && !app.sticky.otherSiteLogin;
   const wait = (text) => h("p", { class: "muted" }, text);
   const results = needed().filter((m) => ["M3", "M4", "M5", "M6", "M7"].includes(m.id));
@@ -1109,11 +1274,13 @@ function drawData() {
           h("p", {}, "Status messages use MQTT, which needs one small library, paho-mqtt. It is installed from the Python package index into ", h("code", {}, "~/.biot/python"), " and changes nothing else."),
           h("div", { class: "actions" }, button("Install it", () => run("mqtt", { confirmed: true }), { kind: "primary" }))]
           : [
-            sent && !preview && note("done", "First data is in your environment", h("p", {}, device
+            sent && !preview && note("done", simulated ? "First data is in the test environment on this computer" : "First data is in your BioT environment", h("p", {}, simulated
+              ? "It has no portals, and nothing reached a real BioT environment. In your own environment, you see this data in the Organization Portal."
+              : device
               ? `Open the Organization Portal with the administrator's login to see the ${isApp ? "app installation" : "device"}${measured ? ", its session and the charts" : " and its session"}.`
               : "Open the Organization Portal with the administrator's login to see the records.")),
             preview
-              ? [h("p", {}, "This will be sent to ", h("strong", {}, new URL(login.address).host), ":"), h("ul", { class: "sends" }, preview.lines.map((line) => h("li", {}, line))),
+              ? [h("p", {}, "This will be sent to ", environment(), ":"), h("ul", { class: "sends" }, preview.lines.map((line) => h("li", {}, line))),
                 measured && h("p", { class: "muted" }, "Stored measurements cannot be deleted. They belong only to the artificial patient."),
                 preview.lines.some((line) => line.includes("artificial file")) && h("p", { class: "muted" }, "A stored file cannot be deleted. It holds only artificial content."),
                 h("div", { class: "actions" }, button("Send first data", () => run("simulate", { confirmed: true, preview: preview.id }), { kind: "primary" }))]
@@ -1182,7 +1349,6 @@ function pluginPart(item, number) {
   const { key } = item;
   const mine = preview?.key === key ? preview : null;
   const look = (step) => () => run("plugin-look", { key, step });
-  const host = app.state.login.address ? new URL(app.state.login.address).host : "BioT";
   const gone = item.console === "gone";
   const foreign = item.console === "changed";
   const known = item.version && !gone;
@@ -1206,7 +1372,7 @@ function pluginPart(item, number) {
     practice(item),
     mine
       ? h("section", { class: "panel" },
-        h("p", {}, BEFORE[mine.step], h("strong", {}, host), ":"),
+        h("p", {}, BEFORE[mine.step], environment(), ":"),
         h("ul", { class: "sends" }, mine.lines.map((line) => h("li", {}, line))),
         (mine.step === "deploy" || mine.step === "replace") && h("p", { class: "muted" }, "Validate the plugin as part of your product before you use it with real patients."),
         h("div", { class: "actions" },
@@ -1219,7 +1385,9 @@ function pluginPart(item, number) {
         on && item.ready && !item.pending && !foreign && button("Test it in BioT", look("test"), { kind: item.seenAt || due ? "secondary" : "primary" }),
         known && button(item.enabled ? "Turn it off" : "Turn it on", look(item.enabled ? "off" : "on")),
         item.version && button("Look in BioT again", () => run("plugin-check", { key }), { kind: "quiet" }),
-        (!known || item.pending) && button("Take it off the list", () => run("plugin-remove", { key }), { kind: "quiet" })),
+        (!known || item.pending) && button("Take it off the list", async () => {
+          if (await sure(`Take ${item.title} off the list?`, { text: `Its files stay in ${item.folder}.`, yes: "Take it off" })) await run("plugin-remove", { key });
+        }, { kind: "quiet" })),
     app.state.readOnly && mine && h("p", {}, "This wizard was started read-only, so it changes nothing in BioT."),
     !item.ready && on && !foreign && !item.seenAt && !mine && h("form", { class: "confirm", onsubmit: (event) => { event.preventDefault(); run("plugin-seen", { key, note: saw.value }, { place: problem }); } },
       h("div", {}, h("p", {}, "Start it with data of your own, and look at the result in the portal."),
@@ -1301,15 +1469,18 @@ function drawPlugins() {
 
 // Step 8: extend and go live
 
-const DOCUMENTS = {
+const DOCUMENTS = { // in the order to read them
   "solution-document.md": "Solution document",
-  "data-model.md": "Data model",
-  "erd.mmd": "Diagram of the data model (Mermaid)",
+  "data-model.svg": "Diagram of the data model",
   "review-request.md": "Review request for BioT",
-  "promotion.md": "From development to production",
   "go-live-checklist.md": "Go-live checklist",
+  "promotion.md": "From development to production",
+  "data-model.md": "Data model, every field",
   "deployment-record.json": "Record of what was created",
+  "starter-questions.md": "Questions to ask your data",
+  "starter-queries.sql": "The queries (SQL)",
 };
+const FOR_TOOLS = ["erd.mmd"]; // stays in the folder. People look at the drawing
 const OWN_DATA = {
   app: ["Your own app has sent data", "Which version was it?"],
   records: ["Your own software has stored a result", "Which version was it?"],
@@ -1321,18 +1492,46 @@ const CONFIRM = {
   M12: ["The way to production is prepared", "Who approved it?"],
 };
 
+const readDocument = (folder, name) => call(`/api/document?${new URLSearchParams({ folder, name })}`);
+
+async function openDocument(folder, name) {
+  const { text } = await readDocument(folder, name);
+  const pictures = {};
+  for (const [, picture] of name.endsWith(".md") ? text.matchAll(/^!\[[^\]]*\]\(([\w-]+\.svg)\)$/gm) : []) {
+    if (app.state.documents[folder].includes(picture)) pictures[picture] = (await readDocument(folder, picture)).text;
+  }
+  app.sticky.document = { folder, name, text, pictures };
+  draw({ keep: true });
+}
+
+// A drawing of the engine. Anything else than its shapes and words is not taken over.
+const SHAPES = ["svg", "title", "rect", "path", "text"];
+
+function picture(text) {
+  const found = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+  if (![found, ...found.querySelectorAll("*")].every((e) => SHAPES.includes(e.nodeName))) return h("pre", {}, text);
+  return h("div", { class: "picture" }, document.importNode(found, true));
+}
+
+function documentBody({ name, text }) {
+  if (name.endsWith(".svg")) return picture(text);
+  return name.endsWith(".md") ? markdown(text) : h("pre", {}, text);
+}
+
 function documentList(folder) {
-  const names = app.state.documents[folder];
+  const order = Object.keys(DOCUMENTS);
+  const rank = (name) => (order.includes(name) ? order.indexOf(name) : order.length);
+  const names = app.state.documents[folder].filter((name) => !FOR_TOOLS.includes(name)).sort((a, b) => rank(a) - rank(b));
   if (!names.length) return null;
   const open = app.sticky.document;
   return h("div", { class: "documents" },
     h("ul", {}, names.map((name) => h("li", {}, h("button", { type: "button", class: "link", "aria-expanded": String(open?.folder === folder && open.name === name), onclick: () => attempt(async () => {
-      const same = open?.folder === folder && open.name === name;
-      app.sticky.document = same ? null : { folder, name, ...(await call(`/api/document?${new URLSearchParams({ folder, name })}`)) };
-      draw({ keep: true });
+      if (open?.folder !== folder || open.name !== name) return openDocument(folder, name);
+      app.sticky.document = null;
+      return draw({ keep: true });
     }) }, DOCUMENTS[name] || name)))),
     open?.folder === folder && h("article", { class: "document", tabindex: "0", "aria-label": DOCUMENTS[open.name] || open.name },
-      open.name.endsWith(".md") ? markdown(open.text) : h("pre", {}, open.text)),
+      documentBody(open)),
     h("p", { class: "muted" }, "In the folder ", h("code", {}, `${app.state.project}/${folder}`)));
 }
 
@@ -1373,9 +1572,13 @@ function drawGoLive() {
 // A small reader for the documents that the engine writes: headings, lists, tables, code.
 
 function inline(text) {
-  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/).filter(Boolean).map((piece) => {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((?:https:\/\/[^)\s]+|[\w-]+\.md)\))/).filter(Boolean).map((piece) => {
     if (piece.startsWith("`")) return h("code", {}, piece.slice(1, -1));
     if (piece.startsWith("**")) return h("strong", {}, inline(piece.slice(2, -2)));
+    const beside = piece.match(/^\[([^\]]+)\]\(([\w-]+\.md)\)$/); // another document of the same folder
+    const { folder } = app.sticky.document || {};
+    if (beside && !app.state.documents[folder]?.includes(beside[2])) return beside[1];
+    if (beside) return h("button", { type: "button", class: "link", onclick: () => attempt(() => openDocument(folder, beside[2])) }, beside[1]);
     const link = piece.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/);
     return link ? h("a", { href: link[2], target: "_blank", rel: "noreferrer" }, link[1]) : piece;
   });
@@ -1393,10 +1596,15 @@ function markdown(text) {
   while (lines.length) {
     const line = lines[0];
     const title = line.match(/^(#{1,4}) (.*)/);
+    const drawing = line.match(/^!\[([^\]]*)\]\(([\w-]+\.svg)\)$/);
     if (!line.trim()) lines.shift();
     else if (title) {
       lines.shift();
       out.push(h(`h${Math.min(title[1].length + 2, 6)}`, {}, inline(title[2])));
+    } else if (drawing) {
+      lines.shift();
+      const drawn = app.sticky.document?.pictures?.[drawing[2]];
+      out.push(drawn ? picture(drawn) : h("p", {}, drawing[1]));
     } else if (line.startsWith("```")) {
       lines.shift();
       out.push(h("pre", {}, take((l) => !l.startsWith("```")).join("\n")));
@@ -1407,7 +1615,10 @@ function markdown(text) {
     } else if (/^\s*([-*]|\d+\.) /.test(line)) {
       const ordered = /^\s*\d/.test(line);
       const items = take((l) => /^\s*([-*]|\d+\.) /.test(l) || /^\s{2,}\S/.test(l));
-      out.push(h(ordered ? "ol" : "ul", {}, items.map((l) => h("li", {}, inline(l.replace(/^\s*([-*]|\d+\.) (\[ \] )?/, ""))))));
+      out.push(h(ordered ? "ol" : "ul", {}, items.map((l) => {
+        const [, , box, words] = l.match(/^\s*([-*]|\d+\.) (?:\[([ x])\] )?(.*)$/) || [null, null, null, l.trim()];
+        return h("li", { class: box && "box" }, box && h("span", { class: "mark-box", role: "img", "aria-label": box === "x" ? "Done" : "Open" }, box === "x" && icon("check")), h("span", {}, inline(words)));
+      })));
     } else {
       const words = take((l) => l.trim() && !/^(#{1,4} |```|\||\s*([-*]|\d+\.) )/.test(l));
       out.push(h("p", {}, inline((words.length ? words : [lines.shift()]).join(" "))));

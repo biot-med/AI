@@ -1344,6 +1344,11 @@ function promptOf(item) {
     }), done));
 }
 
+// What a ready-made plugin does not do with this data model.
+function pluginLimits({ limits = [] }) {
+  return limits.length > 0 && h("ul", {}, limits.map((limit) => h("li", {}, limit)));
+}
+
 function pluginPart(item, number) {
   const { preview } = app.state.plugins;
   const { key } = item;
@@ -1359,6 +1364,7 @@ function pluginPart(item, number) {
   const saw = input(app.sticky[`saw-${key}`], (value) => { app.sticky[`saw-${key}`] = value; }, { required: true });
   return part(number, item.title, item.seenAt && on && !foreign,
     h("p", {}, item.purpose),
+    pluginLimits(item),
     h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "Runs"), h("dd", {}, capital(item.when))),
       h("div", {}, h("dt", {}, "In BioT"), h("dd", {}, pluginState(item)))),
@@ -1457,6 +1463,7 @@ function drawPlugins() {
     ready && h("section", { class: "panel" },
       h("h2", {}, `Ready-made: ${ready.title}`),
       h("p", {}, ready.purpose, ` It runs ${ready.when}.`),
+      !ready.missing.length && pluginLimits(ready),
       ready.missing.length
         ? h("p", { class: "muted" }, "It does not fit your data model, because these parts are missing or have another type: ", ready.missing.join(", "), ". You can add an own plugin.")
         : h("div", { class: "actions" }, button("Add this plugin", () => run("plugin-add", { ready: true }), { kind: "primary" }))),

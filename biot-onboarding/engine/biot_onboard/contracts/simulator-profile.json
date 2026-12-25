@@ -63,7 +63,12 @@
           "name": {
             "type": "string",
             "maxLength": 16,
-            "description": "How the record's name starts. It is unique within the profile. The key's first 12 characters when missing."
+            "description": "How the record's name starts. It is unique within the profile. The label of the entity when missing."
+          },
+          "empty": {
+            "type": "array",
+            "items": { "$ref": "neutral-model.json#/$defs/key" },
+            "description": "Fields that stay empty on purpose, such as the end of a plan that still runs. The other fields get plain values."
           },
           "values": {
             "type": "array",

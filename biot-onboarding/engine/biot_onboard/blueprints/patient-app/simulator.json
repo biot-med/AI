@@ -37,6 +37,7 @@
     {
       "entity": "care_plan",
       "once": true,
+      "empty": ["end_date"],
       "values": [
         {
           "key": "sessions_per_week",

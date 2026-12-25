@@ -225,10 +225,20 @@ def _in_your_words(text, blueprint, model):
     return re.sub(pattern, lambda match: labels[match[0]], text)
 
 
-def plugin_text(blueprint, model):
-    """What the ready-made plugin does, with the customer's words and the names it works with."""
+def plugin_text(blueprint, model, ready=None):
+    """What the ready-made plugin does, with the customer's words and the names it works with.
+
+    `ready`: its definition for this model. What it does not do here comes first.
+    """
     path = data_dir("blueprints") / blueprint["name"] / "plugin.md"
     text = _in_your_words(path.read_text(encoding="utf-8").rstrip(), blueprint, model)
+    if ready and ready["limits"]:
+        limits = "\n".join(f"- {limit}" for limit in ready["limits"])
+        _, _, rest = text.partition("\n\n")
+        text = (
+            f"# Ready-made plugin: {ready['title']}\n\n{ready['purpose']}\n\n"
+            f"With your data model:\n\n{limits}\n\n## The full plugin\n\n{rest}"
+        )
     names = m.names(model)
     lines = ["## Names in your environment", "", "| Part | Field | Name |", "|---|---|---|"]
     for entity in model["entities"]:

@@ -1,15 +1,22 @@
 """Stop results after a failed control: raises an alert on the analyzer, and marks its preliminary
 results since the last passed control as invalid.
 
+A control fails when its field Passed says no. So the plugin also fits tests that answer positive or
+negative. Without result records that it can mark, it only raises the alert.
+
 A sample. Validate it as part of your product before you use it for results of patients.
 """
 
 import biot as connection
+import names
 from names import FIELDS
 
 PASSED = FIELDS["control_event.passed"]
 ANALYZER = FIELDS["control_event.controlled_analyzer"]
 WHEN = FIELDS["control_event.performed_at"]
+LEFT_OUT = getattr(names, "LEFT_OUT", [])  # parts that this data model does not have
+MARKS_RESULTS = not any(part.startswith("test_result.") for part in LEFT_OUT)
+SHOWS_VALUE = not {"control_event.control_value", "analyzer_alert.measured_value"} & set(LEFT_OUT)
 
 
 def work(biot, event):
@@ -22,6 +29,9 @@ def work(biot, event):
     failed_at = connection.moment(control.get(WHEN))
     if not analyzer or not failed_at:
         return "the control names no analyzer or no time"
+    if not MARKS_RESULTS:
+        alert(biot, analyzer, control)
+        return f"{analyzer}: this data model has no results to mark"
     passed = {f"{ANALYZER}.id": {"eq": analyzer}, PASSED: {"eq": True}}
     times = [connection.moment(one.get(WHEN)) for one in biot.find("control_event", passed)]
     since = max((time for time in times if time and time < failed_at), default=None)
@@ -70,9 +80,10 @@ def alert(biot, analyzer, control):
         "_severity": "CRITICAL",
         cause: "control_failed",
     }
-    value = control.get(FIELDS["control_event.control_value"])
-    if value is not None:
-        body[FIELDS["analyzer_alert.measured_value"]] = value
+    if SHOWS_VALUE:
+        value = control.get(FIELDS["control_event.control_value"])
+        if value is not None:
+            body[FIELDS["analyzer_alert.measured_value"]] = value
     connection.raise_alert(biot, "analyzer_alert", known, body, under=analyzer)
 
 

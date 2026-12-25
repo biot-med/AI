@@ -401,11 +401,13 @@ def _print_plugins(shop, record):
             state = CONSOLE.get(item["console"], state)
         print(f"{item['key']}: {item['title']}. {state}")
         print(f"    runs {item['when']}. Files: {item['folder']}")
-        if item.get("problem"):
-            print(f"    {item['problem']}")
+        for line in [*item["limits"], *([item["problem"]] if item.get("problem") else [])]:
+            print(f"    {line}")
     if ready["key"] not in {item["key"] for item in found}:
         fits = f"it needs {', '.join(missing)}" if missing else "add it with: plugin add"
         print(f"Ready-made for your starting point: {ready['title']}. {ready['purpose']} ({fits})")
+        for limit in [] if missing else ready["limits"]:
+            print(f"    {limit}")
 
 
 def _add_plugin(args, shop):

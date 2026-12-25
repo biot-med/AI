@@ -212,7 +212,7 @@ class QuietPatient(Recipe):
         prefix, number = self.device.model["naming"]["prefix"], 1
         while True:
             self.device.patient = f"{prefix}_quiet_patient_{number}"
-            self.device.full_name = {"firstName": "Quiet", "lastName": f"Testpatient{number}"}
+            self.device.full_name = self.device.artificial_name("Quiet", number)
             entry = find(self.device.record, "patient", self.device.patient)
             if not entry or not entry["id"] or not self.alerts(entry["id"]):
                 break

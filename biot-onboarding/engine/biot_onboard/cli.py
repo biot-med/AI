@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from biot_onboard import blueprint, lint, plugins, verify, versions
+from biot_onboard import blueprint, lint, plugins, saving, start_again, verify, versions
 from biot_onboard import extend as extras
 from biot_onboard import handover as drafts
 from biot_onboard import profile as profiles
@@ -13,9 +13,11 @@ from biot_onboard.apply import Applier, create_organization
 from biot_onboard.env import (
     DEFAULT_ENV_FILE,
     ENV_FILE_VARIABLE,
+    LOGINS,
     BiotError,
     Environment,
     ExistingEnvironment,
+    change_login,
 )
 from biot_onboard.plan import PlanError, keep_names, make_plan
 from biot_onboard.plugin_deploy import Deployer
@@ -444,14 +446,14 @@ def _test_plugin(args, store, shop):
     test = recipe(env, site, store, shop.model, simulator, address, say=print)
     found = test.run()
     deployer.record = store.record(env.url)  # the test wrote into it
-    title = shop.definition(args.key)["title"]
-    return _plugin_seen(store, deployer, args.key, f"{title}: {found}", "check")
+    return _plugin_seen(store, deployer, args.key, found, "check")
 
 
-def _plugin_seen(store, deployer, key, detail, by):
-    deployer.seen(key)
-    store.reach("M9", detail, by=by)
-    print(f"Seen to work. {detail}")
+def _plugin_seen(store, deployer, key, what, by):
+    title = deployer.workshop.definition(key)["title"]
+    deployer.seen(key, what, by)
+    store.reach("M9", f"{title}: {what}", by=by)
+    print(f"{'The test passed' if by == 'check' else 'Noted'}. {title}: {what}")
     return 0
 
 
@@ -488,9 +490,7 @@ def plugin(args, store):
     shop.definition(args.key)  # stops on an unknown one before the sign-in
     deployer = Deployer(_environment(args), store, shop, say=print)
     if args.step == "seen":
-        title = shop.definition(args.key)["title"]
-        detail = f"{title}: {args.note or 'confirmed'}"
-        return _plugin_seen(store, deployer, args.key, detail, "user")
+        return _plugin_seen(store, deployer, args.key, args.note or "confirmed", "user")
     if args.step == "check":
         deployer.look(args.key)
         _print_plugins(shop, store.load("deployment-record"))
@@ -536,6 +536,121 @@ def milestones(store):
 
 def reached(store):
     return verify.reached(store.state(), _saved_model(store)[0])
+
+
+def _passwords(args):
+    """What no saved file may hold. Without a login file there is nothing to look for. One that
+    others can read stops here: unread, its passwords could end up in the saved file."""
+    if not Path(args.env_file).expanduser().is_file():
+        return []
+    return ExistingEnvironment(args.env_file).passwords()
+
+
+def save(args, store):
+    """The work of this project in one file. Offline."""
+    path, left_out = saving.save(args.project, store, _passwords(args))
+    print(f"Saved in {path}")
+    print("It holds your answers, the data model, the plugins, the documents and the list of what")
+    print("was created. It holds no login. `load` goes on from it, here or in another project")
+    for name in left_out:
+        print(f"Not in it, because it may be private or is no part of a project: {name}")
+    return 0
+
+
+def load(args, store):
+    """Go on from a saved file. What it replaces is saved first."""
+    path = Path(args.file).expanduser()
+    if path.stat().st_size > saving.LARGEST:
+        raise saving.SavedWorkError("this file is too large for a project")
+    work = saving.read(path.read_bytes())
+    try:
+        address = ExistingEnvironment(args.env_file).api_url()
+    except BiotError as error:
+        if work.record and work.record["objects"]:
+            raise saving.SavedWorkError(
+                f"this work has objects in BioT, so the login comes first ({error})"
+            ) from error
+        address = None
+    print("This file holds:")
+    for line in saving.describe(work, address, store.load("deployment-record")):
+        print(f"  {line}")
+    if not args.apply:
+        print("Dry run. Nothing was changed. Add --apply to go on with it")
+        return 0
+    before, notes = saving.load(
+        args.project,
+        store,
+        work,
+        address,
+        path.name,
+        lambda record: start_again.still_there(_environment(args), record),
+        _passwords(args),
+    )
+    print(f"This project now goes on from {path.name}")
+    if before:
+        print(f"What was here before is saved in {before}")
+    for note in notes:
+        print(note)
+    print("Next: run plan")
+    return 0
+
+
+def remove(args, store):
+    """Start again: delete what this project created in BioT, after its number was typed."""
+    record = store.load("deployment-record")
+    created, site, env = bool(record and record["objects"]), None, None
+    found = start_again.Found([], [], [])
+    if created:
+        env = _environment(args)
+        store.record(env.url)  # another environment stops here, before any sign-in
+        provider = ExistingEnvironment(args.env_file, login="organization")
+        site = Environment(provider) if provider.has_login() else None
+        found = start_again.look(env, site, store)
+    steps = found.steps
+    if found.reasons:
+        print("Nothing was deleted. This is in the way:")
+        for line in found.reasons:
+            print(f"  {line}")
+        return 1
+    if steps:
+        print(f"Deletes {len(steps)} objects from {env.url}. This cannot be undone:")
+        for step in steps:
+            print(f"  {step.label}")
+    else:
+        print("This project has nothing to delete in BioT")
+    if found.stays:
+        print("Stays in BioT:")
+        for line in found.stays:
+            print(f"  {line}")
+    if found.checks:
+        print("Check this first:")
+        for line in found.checks:
+            print(f"  {line}")
+    code = start_again.code(steps) if steps else ""
+    again = f"--confirm {len(steps)}" + (f" --list {code}" if steps else "")
+    if steps:
+        print(f"The code of this list is {code}")
+    if args.empty:
+        print("Your answers go too. The project is empty afterwards")
+    if not args.apply:
+        print(f"Dry run. Nothing was deleted. Add --apply {again}")
+        return 0
+    if args.confirm != len(steps):
+        raise PlanError(f"the list has {len(steps)} objects. Read it, then use {again}")
+    if (args.list or "") != code:
+        raise PlanError(f"this is not the list that you saw before. Read it, then use {again}")
+    if saving.has_work(store):
+        print(f"Your work is saved in {saving.save(args.project, store, _passwords(args))[0]}")
+    if steps:
+        start_again.delete(env, store, steps, print)
+    address = env.url if env else store.state().get("apiUrl")
+    start_again.fresh(args.project, store, address, args.empty)
+    if site and provider.credentials()[0].lower() in found.users:
+        change_login(args.env_file, {}, gone=LOGINS["organization"])
+        print("The administrator went with the organization, so that login is out of your file")
+    print(f"Done. {len(steps)} deleted, and each one is gone in BioT")
+    print("Next: run wizard, or describe your product" if args.empty else "Next: run plan")
+    return 0
 
 
 def status(args, store):
@@ -618,6 +733,13 @@ def parser():
     command.add_argument("--note", help="seen: what you saw")
     add("handover", handover, "write the handover documents, offline", with_profile=True)
     add("status", status, "show the milestones and the next action")
+    add("save", save, "save the work to one file, offline")
+    command = add("load", load, "go on from a saved file", writes=True)
+    command.add_argument("file")
+    command = add("remove", remove, "start again: delete what was created in BioT", writes=True)
+    command.add_argument("--confirm", type=int, help="the number of objects in the list")
+    command.add_argument("--list", help="the code of the list that you read")
+    command.add_argument("--empty", action="store_true", help="remove your answers too")
     command = add("wizard", wizard_command, "do all of this on a web page on this computer")
     command.add_argument("--port", type=int, default=0, help="default: a free one")
     command.add_argument("--no-browser", action="store_true", help="only print the address")

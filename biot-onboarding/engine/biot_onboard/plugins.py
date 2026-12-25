@@ -149,6 +149,13 @@ def cron(trigger):
     }[trigger["every"]]
 
 
+def whole(trigger):
+    """Whether it says when the plugin runs. The contract cannot tell the two kinds apart."""
+    if "every" in trigger:
+        return "entity" not in trigger and "actions" not in trigger
+    return bool(trigger.get("entity") and trigger.get("actions"))
+
+
 def _entity(model, key):
     return next((e for e in model["entities"] if e["key"] == key), None)
 
@@ -605,7 +612,7 @@ def shown(workshop, record):
             "folder": str(workshop.place(item["key"])),
             "version": about.get("version"),
             "enabled": about.get("enabled", False),
-            "seenAt": about.get("seenAt"),
+            **{key: about.get(key) for key in ("seenAt", "seen", "seenBy")},
             "pending": bool(entry) and entry["state"] != "verified",
             "console": about.get("console"),
         }

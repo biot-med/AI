@@ -137,7 +137,7 @@ function sure(title, { text, lost = [], yes, keep = "Keep it" }) {
       h("h2", { id: "sure-title" }, title),
       text && h("p", {}, text),
       lost.length > 0 && [h("p", {}, "This goes with it:"), h("ul", {}, lost.map((line) => h("li", {}, line)))],
-      app.state.objects.length > 0 && h("p", { class: "muted" }, "This changes your project only. The wizard never deletes anything in BioT."),
+      app.state.objects.length > 0 && h("p", { class: "muted" }, "This changes your project only. Nothing is deleted in BioT."),
       h("div", { class: "actions" },
         h("button", { type: "button", class: "button", autofocus: true, onclick: () => box.close() }, keep),
         h("button", { type: "button", class: "button danger", onclick: () => box.close("yes") }, yes)));
@@ -165,10 +165,11 @@ class Stopped extends Error {}
 
 async function call(path, body, more = {}) {
   const headers = { "X-Wizard-Key": app.key, ...more };
-  if (body) headers["Content-Type"] = "application/json";
+  const file = body instanceof Blob;
+  if (body) headers["Content-Type"] = file ? "application/zip" : "application/json";
   let response;
   try {
-    response = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) });
+    response = await fetch(path, { method: body ? "POST" : "GET", headers, body: file ? body : body && JSON.stringify(body) });
   } catch {
     stopped("The wizard has stopped", "Start it again in your terminal. Everything you did is saved.");
     throw new Stopped();
@@ -307,11 +308,14 @@ const TITLES = {
   extend: "Writing the queries", confirm: "Saving", mqtt: "Installing the MQTT library",
   "plugin-add": "Adding the plugin", "plugin-remove": "Taking it off the list", "plugin-look": "Checking the plugin", "plugin-check": "Looking in BioT",
   "plugin-go": "Working in your environment", "plugin-seen": "Saving",
+  save: "Saving your work", "load-look": "Reading the file", "load-go": "Loading the file",
+  "remove-look": "Looking in BioT", "remove-go": "Deleting",
 };
 
 const DOING = { create_template: "creating", add_attributes: "adding fields to", configure_view: "setting", create_rule: "limiting" };
 
 function doing(line) {
+  if (line.startsWith("deleting ")) return line;
   const [kind, target] = line.split(" ");
   return `${DOING[kind] || kind.replaceAll("_", " ")} ${actionTitle({ target })}`;
 }
@@ -367,10 +371,11 @@ const STEPS = [
   { id: "apply", title: "Review and apply", draw: drawApply, done: () => reached("M2") && app.state.plan?.current && !app.state.plan.actions.some((a) => a.kind === "conflict"), needs: () => (!app.profile && "Describe your product first") || (!reached("M1") && "Connect first") },
   { id: "data", title: "First data", draw: drawData, done: () => dataSent(), needs: () => !reached("M2") && "Apply the data model first" },
   { id: "plugins", title: "Plugins", draw: drawPlugins, done: () => reached("M9") || visited("golive"), needs: () => (!app.profile && "Describe your product first") || (!modelApplied() && "Apply the data model first") },
-  { id: "golive", title: "Extend and go live", draw: drawGoLive, done: () => reached("M12"), needs: () => !app.profile && "Describe your product first" },
+  { id: "golive", title: "Extend and go live", draw: drawGoLive, done: () => setupLeft().length === 0, needs: () => !app.profile && "Describe your product first" },
 ];
 
-const stepOf = (id) => STEPS.find((step) => step.id === id);
+const PROJECT = { id: "project", title: "Your project", draw: drawProject }; // beside the steps
+const stepOf = (id) => [...STEPS, PROJECT].find((step) => step.id === id);
 
 function drawRail() {
   if (!app.state) return;
@@ -385,7 +390,7 @@ function drawRail() {
           h("span", { class: done ? "mark done" : "mark" }, done ? icon("check") : locked ? icon("lock") : String(index + 1)),
           h("span", {}, step.title, done && h("span", { class: "hidden" }, ", done"), locked && h("small", {}, locked))));
     })),
-    h("p", { class: "rail-foot" }, `${count} of ${needed().length} milestones reached`));
+    h("p", { class: "rail-foot" }, `${count} of ${needed().length} milestones reached`, app.profile && setupLeft().length === 0 && count < needed().length && ". The rest comes later"));
   const list = rail.querySelector("ol");
   const current = rail.querySelector("[aria-current]");
   if (current) list.scrollLeft = current.offsetLeft - 16;
@@ -414,6 +419,7 @@ async function go(id) {
     toast("Your changes on this page are not saved", ["Leave without them", () => { dropProduct(); go(id); }]);
     return;
   }
+  if (id === PROJECT.id && app.step !== id) app.before = app.step;
   app.step = id;
   sessionStorage.setItem(STEP, id);
   sessionStorage.setItem(`${STEP}-${id}`, "seen");
@@ -1310,8 +1316,19 @@ function pluginState(item) {
   if (item.console === "changed") return `Changed in the Console, ${item.enabled ? "on" : "off"}`;
   if (item.pending) return "The last deployment is not complete. Deploy it again";
   if (!item.version) return "Not deployed";
-  const seen = item.seenAt ? `seen to work on ${item.seenAt.slice(0, 10)}` : "not seen to work yet";
-  return `Version ${item.version}, ${item.enabled ? "on" : "off"}, ${seen}`;
+  return `Version ${item.version}, ${item.enabled ? "on" : "off"}`;
+}
+
+// Whether it works in BioT, said where nobody can miss it.
+function pluginResult(item) {
+  if (!item.version || item.pending || item.console) return null;
+  if (item.seenAt) {
+    const day = new Date(item.seenAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    return note("done", item.seenBy === "user" ? "You confirmed that it works in BioT" : "The test in BioT passed",
+      h("p", {}, item.seen ? `${capital(item.seen)}.` : "It did what it should."), h("p", { class: "muted" }, day));
+  }
+  return item.enabled && !item.changed && note("info", "Not tested in BioT yet",
+    h("p", {}, item.ready ? "It is deployed. Choose “Test it in BioT” to see whether it works there." : "It is deployed. Start it with data of your own, and say below what you saw."));
 }
 
 // What the practice run said, for this plugin only.
@@ -1375,6 +1392,7 @@ function pluginPart(item, number) {
     item.finished === false && (item.ready
       ? note("info", "One part is yours", h("p", {}, "Everything around the algorithm is ready. Put your algorithm into the function ", h("code", {}, "analyze"), " in ", h("code", {}, "algorithm.py"), "."))
       : promptOf(item)),
+    pluginResult(item),
     practice(item),
     mine
       ? h("section", { class: "panel" },
@@ -1460,6 +1478,7 @@ function drawPlugins() {
   return [
     top,
     app.state.readOnly && note("info", null, h("p", {}, "This wizard was started read-only. You can add plugins and try them on this computer, but nothing is deployed.")),
+    app.state.loadedFrom && items.length > 0 && note("warning", `This code came with the file ${app.state.loadedFrom.file}`, h("p", {}, "“Try it here” and “Deploy” run it on this computer. Read the code first if the file is not your own.")),
     ready && h("section", { class: "panel" },
       h("h2", {}, `Ready-made: ${ready.title}`),
       h("p", {}, ready.purpose, ` It runs ${ready.when}.`),
@@ -1542,25 +1561,58 @@ function documentList(folder) {
     h("p", { class: "muted" }, "In the folder ", h("code", {}, `${app.state.project}/${folder}`)));
 }
 
+// What the wizard itself still has to do: [step, text]. Empty means that the setup is complete.
+function setupLeft() {
+  return [
+    !modelApplied() && ["apply", "Apply the data model"],
+    !(modelApplied() && dataSent()) && ["data", "Send first data"],
+    !app.state.documents.handover.length && ["golive", "Write the documents above"],
+  ].filter(Boolean);
+}
+
+const written = (folder, what) => {
+  const count = app.state.documents[folder].filter((name) => !FOR_TOOLS.includes(name)).length;
+  const unfinished = app.job?.name === folder && app.job.code !== 0;
+  return count > 0 && !unfinished && note("done", `${what} (${count})`);
+};
+
+function ending() {
+  const left = setupLeft();
+  if (left.length) {
+    return h("section", { class: "form" }, h("h2", {}, "Left to do in this wizard"),
+      h("ul", {}, left.map(([step, text]) => h("li", {}, step === "golive" || stepOf(step).needs?.() ? text : button(text, () => go(step), { kind: "link" })))));
+  }
+  const simulated = placeName() === LOCAL;
+  const plugin = app.state.plugins?.items.some((item) => item.seenAt);
+  return note("done", simulated ? "Your practice run is complete" : "Your setup is complete",
+    h("p", {}, `Everything worked: your data model is in ${simulated ? "the test environment on this computer" : "BioT"}, and first data arrived${plugin ? ". Your plugin works" : ""}. The documents are written.`),
+    h("p", {}, simulated ? "Connect your own BioT environment when you are ready." : "Next, read the documents and send the folder to your BioT contact."),
+    h("p", {}, "You can close the wizard now. Your project stays in ", h("code", {}, app.state.project), ", and you can come back at any time."));
+}
+
 function drawGoLive() {
   const { documents } = app.state;
   const milestones = app.state.milestones.filter((m) => CONFIRM[m.id]);
   return [
-    heading("Extend and go live", "The rest happens outside the wizard. It writes the documents and keeps track of what you have reached."),
+    heading("Extend and go live", "The last step. Write the documents for the review with BioT, and see whether your setup is complete."),
     h("section", { class: "form" },
       h("h2", {}, "Documents for the review with BioT"),
       h("p", {}, "Drafts from your answers and from what was applied. Read them, then send the folder to your BioT contact yourself. The wizard sends nothing."),
       h("div", { class: "actions" }, button(documents.handover.length ? "Write them again" : "Write the documents", () => run("handover"), { kind: documents.handover.length ? "secondary" : "primary" })),
       progress("handover"),
+      live("div", {}, () => written("handover", "The documents are written")),
       documentList("handover")),
     h("section", { class: "form" },
       h("h2", {}, "First queries for a dashboard"),
       h("p", {}, "Queries and questions with the names of your model. Nothing is deployed."),
       h("div", { class: "actions" }, button(documents.extend.length ? "Write them again" : "Write the queries", () => run("extend"))),
       progress("extend"),
+      live("div", {}, () => written("extend", "The queries are written")),
       documentList("extend")),
+    ending(),
     h("section", { class: "form" },
-      h("h2", {}, "What only you can confirm"),
+      h("h2", {}, "Later, outside the wizard"),
+      h("p", {}, "These steps need your own device, your dashboard or your approval. Come back and confirm each one when it is done."),
       milestones.map((m) => {
         const own = !M.hasDevice(app.profile) ? OWN_DATA.records : OWN_DATA[productOf(app.profile.blueprint)];
         const [title, question] = (m.id === "M11" && own) || CONFIRM[m.id];
@@ -1574,6 +1626,172 @@ function drawGoLive() {
       progress("confirm")),
     foot(null),
   ];
+}
+
+// Your project: save it, load it, start again. It is no step, so it is always open.
+
+const LARGEST_FILE = 60e6; // the server takes no more, and closes the connection
+
+function drawProject() {
+  const top = heading("Your project", "Save your work to a file, go on from a file, or start again.");
+  const moving = progress("load-go", "remove-go");
+  // While the project changes, only this counts.
+  if (running() && ["load-go", "remove-go"].includes(app.job.name)) return [top, h("section", { class: "panel" }, moving, h("p", { class: "muted" }, "Leave the wizard open until this is done."))];
+  return [
+    top,
+    moving,
+    projectResult(),
+    saveSection(),
+    loadSection(),
+    removeSection(),
+    h("footer", { class: "foot" }, h("div", { class: "foot-row" }, button("Back to the steps", () => go(nextStep())))),
+  ];
+}
+
+const nextStep = () => {
+  const before = app.before && stepOf(app.before);
+  if (before && !before.needs?.()) return before.id;
+  return (STEPS.find((step) => !step.done() && !step.needs?.()) || STEPS[0]).id;
+};
+
+const lineOf = (start) => app.job?.lines.find((line) => line.startsWith(start))?.slice(start.length);
+
+// What the last action did, said at the top.
+function projectResult() {
+  const { job } = app;
+  if (!job || job.code !== 0) return null;
+  const kept = lineOf("Your work is saved in ") || lineOf("What was here before is saved in ");
+  const where = kept && h("p", {}, "Your work from before is saved in ", h("code", {}, kept), ".");
+  const on = h("div", { class: "actions" }, button("Go to the steps", () => go(nextStep()), { kind: "primary" }));
+  if (job.name === "remove-go") {
+    const number = Number(lineOf("Done. ")?.match(/^\d+/)?.[0] || 0);
+    return note("done", number ? `Everything is deleted: ${several(number, "object")}` : "Your project is empty",
+      number > 0 && h("p", {}, "Each one was checked, and is gone in BioT. You can create your data model again, or change it first."), where, on);
+  }
+  if (job.name === "load-go") {
+    const from = job.lines.findIndex((line) => line.startsWith("This project now goes on"));
+    const more = job.lines.slice(from + 1).filter((line) => line && !line.startsWith("What was here") && !line.startsWith("Next:"));
+    return note("done", `You now work with ${app.state.loadedFrom?.file || "the file"}`, more.map((line) => h("p", {}, `${line}.`)), where, on);
+  }
+  return null;
+}
+
+async function download(name) {
+  const { zip } = await call(`/api/saved?name=${encodeURIComponent(name)}`);
+  const bytes = Uint8Array.from(atob(zip), (sign) => sign.charCodeAt(0));
+  const address = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+  h("a", { href: address, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(address), 60000);
+}
+
+function saveSection() {
+  const path = app.job?.name === "save" && app.job.code === 0 && lineOf("Saved in ");
+  const left = app.job?.name === "save" ? app.job.lines.filter((line) => line.startsWith("Not in it")) : [];
+  const problem = h("div");
+  return h("section", { class: "form" },
+    h("h2", {}, "Save to a file"),
+    h("p", {}, "The file holds your answers, your data model, your plugins, the documents and the list of what was created in BioT. It holds no login."),
+    path && note("done", "Your work is saved",
+      h("p", {}, h("code", {}, path)),
+      left.map((line) => h("p", { class: "muted" }, line)),
+      problem,
+      h("div", { class: "actions" }, button("Download a copy", () => attempt(() => download(path.split(/[\\/]/).pop()), problem)))),
+    h("div", { class: "actions" }, button("Save to a file", () => run("save"), { kind: app.profile && !path ? "primary" : "secondary", disabled: !app.profile })),
+    progress("save"));
+}
+
+function loadSection() {
+  const { saved, projectPreview: shown } = app.state;
+  const problem = h("div");
+  const pick = input(undefined, null, { type: "file", accept: ".zip" });
+  pick.addEventListener("change", () => attempt(async () => {
+    const [file] = pick.files;
+    if (!file) return;
+    if (file.size > LARGEST_FILE) throw new Error("This file is too large for a project.");
+    const answer = await call("/api/receive", file, { "X-Wizard-File": encodeURIComponent(file.name) });
+    await run("load-look", { file: answer.file, received: true }, { place: problem });
+  }, problem));
+  const before = saved.length > 0 && select(app.sticky.file || saved[0], saved.map((name) => [name, name]), (name) => { app.sticky.file = name; });
+  const replace = async () => {
+    await run("load-go", { preview: shown.id }, { place: problem, top: true });
+    if (app.job?.name === "load-go" && app.job.code === 0) forget();
+  };
+  return h("section", { class: "form" },
+    h("h2", {}, "Load from a file"),
+    h("p", {}, "You see what is in the file first. Loading it replaces the work in this project, and saves that work to a file before."),
+    shown?.step === "load"
+      ? h("div", { class: "panel" },
+        h("p", {}, h("strong", {}, shown.file)),
+        h("ul", { class: "sends" }, shown.parts.holds.map((line) => h("li", {}, capital(line)))),
+        problem,
+        h("div", { class: "actions" }, button("Load this file", replace, { kind: "primary" }), button("Choose another one", () => { app.state.projectPreview = null; draw({ keep: true }); })))
+      : [h("div", { class: "grid" },
+        field("A file from your computer", pick),
+        before && h("div", {}, field("Or one that this project saved", before), h("div", { class: "actions" }, button("Look into it", () => run("load-look", { file: before.value }, { place: problem }))))),
+      problem],
+    progress("load-look"));
+}
+
+// The answers of this visit belong to the project from before.
+function forget() {
+  STEPS.forEach((step) => sessionStorage.removeItem(`${STEP}-${step.id}`));
+  Object.assign(app, { sticky: {}, selected: null, before: null, removal: null });
+  hideToast();
+  draw();
+}
+
+function removeSection() {
+  const { projectPreview: shown, objects, readOnly } = app.state;
+  const title = h("h2", {}, "Start again");
+  if (readOnly) return h("section", { class: "form" }, title, h("p", {}, "This wizard was started read-only, so it deletes nothing."));
+  const look = (empty) => run("remove-look", { empty });
+  if (shown?.step !== "remove") {
+    if (!app.profile && !objects.length) return h("section", { class: "form" }, title, h("p", {}, "This project is empty already."));
+    const choice = app.sticky.again || (app.sticky.again = { empty: !objects.length });
+    const option = (empty, name, text) => h("label", { class: "choice" },
+      h("input", { type: "radio", name: "again", checked: choice.empty === empty, onchange: () => { choice.empty = empty; } }),
+      h("span", {}, h("strong", {}, name), h("span", { class: "choice-text" }, text)));
+    return h("section", { class: "form" }, title,
+      h("p", {}, objects.length
+        ? "This deletes what this project created in BioT, and nothing else. You see the whole list first. Your work is saved to a file before the first deletion."
+        : "This project has created nothing in BioT. Your work is saved to a file first."),
+      objects.length > 0 && h("fieldset", { class: "choices" },
+        h("legend", {}, "What happens with your answers?"),
+        option(false, "Keep my answers", "Your data model and your plugins stay here, so you can change them and create everything again."),
+        option(true, "Start with an empty project", "You begin with the first question.")),
+      h("div", { class: "actions" }, button(objects.length ? "Show what will be deleted" : "Show what happens", () => look(choice.empty))),
+      progress("remove-look"));
+  }
+  const { deletes, stays, reasons, checks } = shown.parts;
+  const back = button("Leave everything as it is", () => { app.state.projectPreview = null; app.job = null; draw({ keep: true }); });
+  if (reasons.length) {
+    return h("section", { class: "form" }, title,
+      note("warning", "Nothing was deleted. This is in the way",
+        h("ul", {}, reasons.map((line) => h("li", {}, `${capital(line)}.`))),
+        h("p", {}, "The wizard deletes only what this project created. Settle these points first, then look again."),
+        h("div", { class: "actions" }, button("Look again", () => look(shown.empty)), back)));
+  }
+  const problem = h("div");
+  const typed = input("", () => refresh(), { inputmode: "numeric", class: "short", required: true });
+  const right = () => !deletes.length || typed.value.trim() === String(deletes.length);
+  const work = async (event) => {
+    event.preventDefault();
+    if (!right()) return;
+    await run("remove-go", { confirmed: true, preview: shown.id, number: deletes.length }, { place: problem, top: true });
+    if (app.job?.name === "remove-go" && app.job.code === 0) forget();
+  };
+  return h("section", { class: "form permanent" }, title,
+    checks.length > 0 && note("warning", "Check this first", checks.map((line) => h("p", {}, `${line}.`))),
+    deletes.length > 0 && [
+      h("p", {}, h("strong", {}, `${several(deletes.length, "object")} will be deleted from `), environment(), ". This cannot be undone."),
+      h("ol", { class: "scroll tall", tabindex: "0", "aria-label": "What will be deleted" }, deletes.map((line) => h("li", {}, capital(line))))],
+    stays.length > 0 && [h("p", {}, "This stays in BioT:"), h("ul", { class: "sends" }, stays.map((line) => h("li", {}, capital(line))))],
+    h("p", {}, shown.empty ? "Your answers, your data model and your plugins leave this project too." : "Your answers, your data model and your plugins stay in this project.", " Before anything is deleted, your work is saved to a file."),
+    h("form", { onsubmit: work },
+      deletes.length > 0 && field(`Type ${deletes.length}, the number of objects`, typed),
+      problem,
+      live("div", { class: "actions" }, () => [
+        h("button", { type: "submit", class: "button danger", disabled: !right() }, deletes.length ? `Delete ${several(deletes.length, "object")}` : "Empty this project"), back])));
 }
 
 // A small reader for the documents that the engine writes: headings, lists, tables, code.
@@ -1635,6 +1853,8 @@ function markdown(text) {
 }
 
 // Start
+
+document.getElementById("project").addEventListener("click", () => app.state && !running() && go(PROJECT.id));
 
 document.getElementById("close").addEventListener("click", async () => {
   if (app.profile && app.sticky.productChanged) {

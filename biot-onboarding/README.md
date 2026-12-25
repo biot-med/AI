@@ -30,7 +30,8 @@ In Claude Code:
 
 You need:
 
-- Python 3.10 or later. A virtual device that sends status also needs `paho-mqtt` and tells you how to add it.
+- Python 3.10 or later.
+- For the step "First data" with a device that sends status: the MQTT library, `python3 -m pip install paho-mqtt`. The wizard offers to install it.
 - A development environment of BioT and a manufacturer admin login for it.
 - `~/.biot/.env` with `BIOT_API_URL`, `BIOT_DEVELOPER_USER` and `BIOT_DEVELOPER_PASS`, readable only by you (`chmod 600`). The wizard writes this file for you.
 
@@ -58,7 +59,8 @@ Start from one of the blueprints in `engine/biot_onboard/blueprints/`, and write
 - The wizard is a page that this engine serves on your own computer. Other computers cannot open it, and it loads nothing from the internet.
 - Your conversation is handled by Claude under your own agreement with Anthropic. Do not put real patient data into it.
 - Your password stays in the env file. The access token is kept in `~/.biot/onboarding-tokens.json`, which only you can read, until it expires. The next command uses it, so that BioT does not block you for too many sign-ins. You can delete the file at any time. The state in `.biot/onboarding/` holds no secret.
-- The engine never deletes anything, and changes only what it created. The one exception is the Patient template: it adds attributes there, only with your explicit confirmation.
+- The engine changes only what it created. It deletes only when you start again under "Your project" in the wizard: it shows the whole list, you type the number of objects, and it saves your work to a file first. If anybody else's data hangs on one of these objects, it deletes nothing and says what is in the way. In every other step it deletes nothing. One exception to "only what it created" is the Patient template: it adds attributes there, only with your explicit confirmation.
+- A file with saved work holds no login. It can hold code of plugins, so load only files that you trust, and read the code before you try it.
 - It sets one kind of access rule: a role that only looks at data is refused every change. You set all other rules in the BioT Console, and the engine does not change a rule after it has set it. Try each role with a test user before real users come.
 
 ## License

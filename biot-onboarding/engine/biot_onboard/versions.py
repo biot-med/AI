@@ -160,13 +160,39 @@ def _title(profile, places):
     return _line(explicit(profile), places[0]).split("\n")[0]
 
 
+def _fits(profile, place):
+    """Whether it leads to a part, or to the type of a field, as `removed` writes it."""
+    if place[-1] == "type":
+        place = place[:-1]
+        if WORDS[place[-2]] != "Field":
+            return False
+    return isinstance(_at(profile, place[:-1]), list) and place[-2] in WORDS
+
+
+def parse(data):
+    """A version, or None: damaged, or from an engine with other rules. It can come from a file of
+    somebody else, so everything that the page shows of it is tried here."""
+    try:
+        version = json.loads(data)
+        check("solution-profile", version["profile"])
+        profile, places = explicit(version["profile"]), version["removed"]
+        _title(profile, places)
+        for place in places or []:
+            if place != PATIENTS and not (_line(profile, place) and _fits(profile, place)):
+                return None
+        if not isinstance(version["savedAt"], str):
+            return None
+        return {**version, "profile": profile}
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+        return None
+
+
 def _read(path):
     try:
-        version = json.loads(path.read_text(encoding="utf-8"))
-        check("solution-profile", version["profile"])
-        return {**version, "id": path.stem, "profile": explicit(version["profile"])}
-    except (ValueError, KeyError, TypeError, OSError):
-        return None  # damaged, or from a version of the engine with other rules
+        version = parse(path.read_bytes())
+    except OSError:
+        return None
+    return version and {**version, "id": path.stem}
 
 
 def _still_missing(version, profile):

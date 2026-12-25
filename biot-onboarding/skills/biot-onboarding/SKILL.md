@@ -16,7 +16,7 @@ You interview, explain and draft. The bundled engine decides, checks and writes.
 5. **No real patient data.** The profile, the notes and the virtual device hold artificial data only. When the user pastes real patient data, stop and ask them to remove it.
 6. **Say what you do not know.** Put it into `openQuestions` of the profile. It goes into the review with BioT. Do not invent a platform limit, a price or a date.
 7. **No regulatory promises.** BioT provides platform controls and documents. The status of the medical device belongs to its manufacturer.
-8. **The engine never deletes.** When the user wants to remove something, they do it in the BioT Console.
+8. **You never delete.** To start again, the user opens "Your project" in the wizard. It lists what the project created, asks for the number of objects, and deletes only those. Never run `remove --apply` yourself, and do not suggest it for an environment in real use. A single object is deleted in the BioT Console.
 9. **Ask before you remove something from the profile.** Name each entity, attribute and reference that leaves, also the ones that go along, such as the sessions of a device. Wait for a clear yes, then save. The engine keeps what was removed: `versions` lists it, and `versions <number>` brings it back.
 
 ## The engine
@@ -44,6 +44,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/engine/run.py" <command>
 | `versions` | What was removed from the data model. With a number: brings it back. Only the project changes | |
 | `plugin` | The plugins: `add`, `try`, `prompt`, `seen` and `remove` stay on this computer or only read | `deploy`, `test`, `off` and `on`, with `--apply` |
 | `handover` | Documents for the review and the promotion, offline | No |
+| `save` | The work of the project in one file, without a login, offline | No |
+| `load <file>` | What a saved file holds. With `--apply`: goes on from it, after saving the present work. The plugin code in it can come from somebody else, so the user reads it before `plugin try` | No |
+| `remove` | What starting again would delete, what stays and what is in the way | Deletes, with `--apply --confirm <number> --list <code>`. For the user only |
 | `wizard` | All of the above as a page in the user's browser | After the user confirms on the page |
 
 `--env-file <path>` and `--project <folder>` come before the command. The variable `BIOT_ENV_FILE` sets another env file for the whole session. Never open `~/.biot/onboarding-tokens.json`: it holds the access token. State is in `.biot/onboarding/` of the project and holds no secret.

@@ -13,6 +13,7 @@ from biot_onboard.plugins import READY, UNFINISHED, when
 from biot_onboard.record import find, now, put, remove
 
 PATH = "/settings/v2/plugins"
+STILL_UPDATING = "PLUGIN_PREVIOUS_UPDATE_STILL_IN_PROGRESS"
 ACTIONS = "/settings/v2/entity-types/action-notifications"
 LIVE_PREFIX = "Plugin-"
 FIELDS = ("runtime", "handler", "timeout", "memorySize")
@@ -44,6 +45,10 @@ def fingerprint(live):
     """What only a change in the Console can change. Whether it is on does not count."""
     shown = {name: live.get(name) for name in (*FIELDS, "version")}
     return m.digest({**shown, "starts": _starts(live)})
+
+
+class ChangedMeanwhile(BiotError):
+    """Somebody changed the plugin while this run waited. Nothing was sent."""
 
 
 class Deployer:
@@ -235,12 +240,11 @@ class Deployer:
         self._note(key, "pending", request_hash, about)
         try:
             if live:
-                path = f"{PATH}/{self.live_name(key)}"
-                _, shown = self.env.write("PATCH", path, Form(config, package), landed)
+                shown = self._update(key, live, Form(config, package), landed)
             else:
                 config["name"] = self.workshop.name(key)
                 _, shown = self.env.write("POST", PATH, Form(config, package), landed)
-        except ApiError:
+        except (ApiError, ChangedMeanwhile):
             self._restore(key, entry)
             raise
         wrong = differences(config, shown)
@@ -253,6 +257,26 @@ class Deployer:
         self.say(f"{self.live_name(key)}: version {shown['version']} is deployed and turned on")
         return shown
 
+    def _update(self, key, live, form, landed):
+        """Change the plugin in BioT. Since 2.4.3, BioT refuses it while the last update runs.
+
+        That update can be somebody else's, so the plugin has to be as it was before the wait.
+        """
+        path = f"{PATH}/{self.live_name(key)}"
+        for wait in (5, 10, 20, 30, None):
+            try:
+                return self.env.write("PATCH", path, form, landed)[1]
+            except ApiError as error:
+                if error.code != STILL_UPDATING or wait is None:
+                    raise
+            self.env.pause(wait)
+            now_live = self.live(key)
+            if not now_live or fingerprint(now_live) != fingerprint(live):
+                raise ChangedMeanwhile(
+                    f"{self.live_name(key)} changed in BioT while this waited for another update. "
+                    f"Nothing was sent. Look at it, then deploy it again"
+                )
+
     def switch(self, key, on):
         """Turn it on or off. That works also for a plugin that was changed in the Console."""
         (live, entry), state = self.look(key), "ENABLED" if on else "DISABLED"
@@ -264,17 +288,16 @@ class Deployer:
             return shown if shown and shown.get("enabledState") == state else None
 
         if live.get("enabledState") != state:
-            path = f"{PATH}/{self.live_name(key)}"
-            self.env.write("PATCH", path, Form({"enabledState": state}), landed)
+            self._update(key, live, Form({"enabledState": state}), landed)
         entry["plugin"]["enabled"] = on
         self._keep({**entry, "writtenAt": now()})
         self.say(f"{self.live_name(key)} is turned {'on' if on else 'off'}. Nothing was deleted")
 
-    def seen(self, key):
-        """The plugin was seen to do its work."""
+    def seen(self, key, what, by):
+        """The plugin did its work. `by` is check for our test, or user."""
         self.working(key)
         entry = self.entry(key)
-        entry["plugin"]["seenAt"] = now()
+        entry["plugin"] |= {"seenAt": now(), "seen": what, "seenBy": by}
         self._keep(entry)
 
     def working(self, key):
@@ -307,7 +330,7 @@ class Deployer:
                 "state": state,
                 "readBack": [],
                 "writtenAt": now(),
-                "plugin": {**about, "seenAt": None},
+                "plugin": {**about, "seenAt": None, "seen": None, "seenBy": None},
             }
         )
 

@@ -65,6 +65,7 @@
     {
       "entity": "prescription",
       "once": true,
+      "empty": ["end_date"],
       "values": [
         {
           "key": "start_date",

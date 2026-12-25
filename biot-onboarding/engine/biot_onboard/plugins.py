@@ -25,6 +25,7 @@ NAME_ROOM = 57  # of a plugin's name, without the Plugin- that BioT puts before 
 NOT_PACKED = ("try_it.py", "example.json")
 LARGEST_PACKAGE = 50_000_000
 PRACTICE_SECONDS = 60
+NOT_KEPT = ("schemaVersion", "example", "leftOut", "limits")  # of a ready-made definition
 READY, BROKEN, UNFINISHED = 0, 1, 3  # what try_it.py answers
 UNWRITTEN = re.compile(r"^\s*raise (connection\.)?NotReady\(", re.MULTILINE)
 MEASURED = ("saveMeasurement", "saveMeasurementBulk")
@@ -171,15 +172,27 @@ def check_trigger(trigger, model):
 
 
 def ready_made(blueprint, model):
-    """(the ready-made plugin of the starting point, the parts it does not find in this model)."""
+    """(the ready-made plugin of the starting point, the parts that it needs and this model lacks).
+
+    `leftOut` has the optional parts that are missing, and `limits` what the plugin then does not
+    do. The title and the purpose promise only what is left.
+    """
     path = data_dir("blueprints") / blueprint["name"] / "plugin.json"
     ready = check("ready-plugin", json.loads(path.read_text(encoding="utf-8")))
-    needs = blueprint["samplePluginNeeds"]
-    return ready, [
+    absent = [
         part
-        for part in needs
+        for part in blueprint["samplePluginNeeds"]
         if not extend.has(model, part) or _form(model, part) != _form(blueprint, part)
     ]
+    ready |= {"leftOut": [], "limits": []}
+    for choice in ready.pop("optional", []):
+        lacking = [part for part in absent if part in choice["parts"]]
+        if lacking:
+            absent = [part for part in absent if part not in lacking]
+            ready["leftOut"] += lacking
+            ready["limits"].append(choice["without"])
+            ready |= {k: choice[k] for k in ("title", "purpose") if k in choice}
+    return ready, absent
 
 
 def _form(model, part):
@@ -192,7 +205,7 @@ def _form(model, part):
     return found.get("type"), found.get("role")
 
 
-def names_file(model, records_api):
+def names_file(model, records_api, left_out=()):
     """names.py: what the parts of the model are called in this environment."""
     names = m.names(model)
     lines = [
@@ -224,10 +237,18 @@ def names_file(model, records_api):
         if wanted:
             lines.append(f"    {entity['key']!r}: {wanted!r},")
     lines += ["}", "# The version of the API for records", f"RECORDS_API = {records_api!r}", ""]
+    if left_out:  # only then, so that the file of a deployed plugin stays the same
+        lines[-1:] = [
+            "# What the ready-made plugin does without, because of your data model",
+            "LEFT_OUT = [",
+            *(f"    {part!r}," for part in left_out),
+            "]",
+            "",
+        ]
     return "\n".join(lines)
 
 
-def translated(example, model):
+def translated(example, model, left_out=()):
     """The example of a blueprint with the names of this model. What the model lacks is left out."""
     names = m.names(model)
 
@@ -239,7 +260,7 @@ def translated(example, model):
             if name.startswith("_"):
                 nested = name in ("_configuration", "_status", "_summary")
                 result[name] = renamed(key, item) if nested else item
-            elif (key, name) in names:
+            elif (key, name) in names and f"{key}.{name}" not in left_out:
                 result[names[key, name]] = item
         return result
 
@@ -403,17 +424,17 @@ class Workshop:
                 f"{', '.join(missing)}. Add an own plugin instead"
             )
         source = data_dir("blueprints") / self.blueprint["name"]
-        example = json.dumps(translated(ready["example"], self.model), indent=2)
+        example = translated(ready["example"], self.model, ready["leftOut"])
         files = {
             **self._shared(),
             "index.py": (source / "plugin.py").read_text(encoding="utf-8"),
-            "example.json": example + "\n",
-            "README.md": extend.plugin_text(self.blueprint, self.model) + READY_README,
+            "example.json": json.dumps(example, indent=2) + "\n",
+            "README.md": extend.plugin_text(self.blueprint, self.model, ready) + READY_README,
         }
         for extra in ("algorithm.py",):
             if (source / extra).is_file():
                 files[extra] = (source / extra).read_text(encoding="utf-8")
-        item = {k: v for k, v in ready.items() if k not in ("schemaVersion", "example")}
+        item = {k: v for k, v in ready.items() if k not in NOT_KEPT}
         return self._add({**item, "ready": True}, files)
 
     def add_own(self, title, purpose, trigger):
@@ -448,8 +469,14 @@ class Workshop:
         words = {"purpose": item["purpose"], "when": when(item["trigger"], self.model)}
         return OWN_PROMPT.format(folder=self.place(key), **words)
 
+    def _left_out(self, key):
+        """What a ready-made plugin does without. The model may have changed since it was added."""
+        ready, _ = ready_made(self.blueprint, self.model)
+        return ready["leftOut"] if key == ready["key"] else ()
+
     def write_names(self, key):
-        text, path = names_file(self.model, self.records_api), self.place(key) / "names.py"
+        text = names_file(self.model, self.records_api, self._left_out(key))
+        path = self.place(key) / "names.py"
         if not path.is_file() or path.read_bytes() != text.encode():
             path.write_text(text, encoding="utf-8")
 
@@ -566,12 +593,14 @@ def shown(workshop, record):
     deployed = {
         o["name"]: o for o in (record or {"objects": []})["objects"] if o["kind"] == "plugin"
     }
+    ready, _ = ready_made(workshop.blueprint, workshop.model)
     result = []
     for item in workshop.listed():
         entry = deployed.get(workshop.name(item["key"]))
         about = (entry or {}).get("plugin") or {}
         line = {
             **{key: item[key] for key in ("key", "title", "purpose", "ready")},
+            "limits": ready["limits"] if item["ready"] else [],
             "when": when(item["trigger"], workshop.model),
             "folder": str(workshop.place(item["key"])),
             "version": about.get("version"),

@@ -28,6 +28,7 @@
     },
     {
       "entity": "analysis",
+      "empty": ["failure_reason"],
       "values": [
         {
           "key": "input_file",

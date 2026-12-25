@@ -52,6 +52,7 @@
     {
       "entity": "consumable",
       "once": true,
+      "empty": ["expires_on"],
       "values": [
         {
           "key": "part_type",

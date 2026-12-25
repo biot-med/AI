@@ -16,7 +16,7 @@ from biot_onboard.env import ApiError, BiotError, records_paths
 from biot_onboard.plan import is_ours, keep_names, live_templates
 from biot_onboard.record import find, now, put, remove
 from biot_virtual_device import mqtt, samples, signals
-from biot_virtual_device.fitting import fit_simulator
+from biot_virtual_device.fitting import fit_simulator, plain_values, record_names
 
 PATIENTS = "/organization/v1/users/patients"
 DEVICES = "/device/v2/devices"
@@ -124,11 +124,16 @@ class VirtualDevice:
         self.names = m.names(self.model)
         prefix = self.model["naming"]["prefix"]
         self.device, self.patient = f"{prefix}_virtual_001", f"{prefix}_virtual_patient"
-        self.full_name = {"firstName": "Virtual", "lastName": "Testpatient"}
+        self.full_name = self.artificial_name("Virtual")
         self.has_device = "device" in self.profile
         # The entry that makes a stopped run go on: its session, or the run itself.
         self.kind = "usage-session" if self.has_device else "virtual-run"
         self.run_name = self.device if self.has_device else f"{prefix}_virtual_run"
+
+    def artificial_name(self, first, number=""):
+        """Has the prefix in it, because projects may share an organization."""
+        prefix = self.model["naming"]["prefix"]
+        return {"firstName": f"{first} {prefix}", "lastName": f"Testpatient{number}"}
 
     @property
     def needs_patient(self):
@@ -227,7 +232,16 @@ class VirtualDevice:
             for attribute in self.entities.get(self.owners[group], {}).get("attributes", [])
             if attribute.get("role") == role
             and attribute["key"] not in {signal["key"] for signal in chosen[group]}
+            and not (attribute.get("phi") and group != "measurements")
         ]
+        personal = [
+            attribute["label"]
+            for key in (self.profile["device"], self.profile["session"])
+            for attribute in self.entities[key].get("attributes", [])
+            if attribute.get("phi")
+        ]
+        if personal:
+            lines.append(f"left empty, because it is personal data: {', '.join(personal)}")
         if left_out:
             lines.append(f"not sent, because it needs a real device: {', '.join(left_out)}")
         return lines
@@ -340,9 +354,16 @@ class VirtualDevice:
         if self.has_device:
             device = templates[self.profile["device"]]
             session = templates[self.profile["session"]]
-            data["device"] = mandatory_values(device, self.device)
-            data["session"] = mandatory_values(session, seed)
-            sent = [(device, data["status"]), (session, data["summary"])]
+            for part, template, name in (
+                ("device", device, self.device),
+                ("session", session, seed),
+            ):
+                key = self.profile[part]
+                chosen_values = plain_values(self.entities[key], "start")
+                made = self._values(key, chosen_values, 0, name, moments)
+                data[part] = {**made, **mandatory_values(template, name, made)}
+                sent.append((template, data[part]))
+            sent += [(device, data["status"]), (session, data["summary"])]
         sent += [
             *((templates["patient"], row) for row in rows.values()),
             *((templates[key], body) for key, _, body in data["records"]),
@@ -442,6 +463,8 @@ class VirtualDevice:
         shown = "record" if kind == "generic-entity" else kind
         if live:
             if not entry or entry["id"] not in (None, live["_id"]):
+                if kind == "patient":
+                    name = " ".join(self.full_name.values())
                 raise BiotError(f"the {kind} {name} exists, and this project did not create it")
             if entry["state"] != "verified":
                 self._note(kind, name, live["_id"], "verified", body)
@@ -695,13 +718,22 @@ class VirtualDevice:
             targets |= {"device", self.profile["device"], self.profile["session"]}
         if self.profile["patient"] != "none":
             targets.add("patient")
-        result = []
+        result, session = [], f" {moments['start']:%y%m%d-%H%M%S}"
+        tails = {
+            r["entity"]: f"{'' if r.get('once') else session} {r.get('count', 1)}"
+            for r in chosen["records"]
+        }
+        names = record_names(chosen["records"], self.entities, tails)
         for record in chosen["records"]:
             key = record["entity"]
             references = self._references(self.entities[key], targets)
             for number in range(1, record.get("count", 1) + 1):
-                stamp = "" if record.get("once") else f" {moments['start']:%y%m%d-%H%M%S}"
-                name = f"{record.get('name', key[:12])}{stamp} {number}"
+                tail = f"{'' if record.get('once') else session} {number}"
+                called, older = names[key]
+                # A record that an older version made keeps its name, so that no second one is made.
+                known = (f"{old}{tail}" for old in older)
+                known = (old for old in known if find(self.record, "generic-entity", old))
+                name = next(known, f"{called}{tail}")
                 values = self._values(key, record["values"], number, seed, moments)
                 if m.is_shared({"entityType": "generic-entity", **templates[key]}):
                     # A template of version 0.1.x: BioT 2.4.2 answers 500 for a unique value here.

@@ -13,6 +13,7 @@ TEXTS = ("label", "paragraph")
 FILES = ("file", "image")
 SELECTS = ("single_select", "multi_select")
 GROUPS = (("status", "status"), ("measurements", "measurement"), ("summary", "summary"))
+NAME_LENGTH = 32  # of a record in BioT
 RECORD_TARGETS = ("device", "patient", "organization")  # what the virtual device can point to
 
 
@@ -71,6 +72,10 @@ def _attributes(entity, role=None):
     }
 
 
+def _without_personal(attributes):
+    return {key: attribute for key, attribute in attributes.items() if not attribute.get("phi")}
+
+
 def _group(signals, attributes):
     known = {signal["key"]: signal for signal in signals}
     result = []
@@ -99,17 +104,57 @@ def _made_up_file(attribute):
     return None
 
 
+def plain_values(entity, moment):
+    """Plain signals for the regular attributes of a device or a session, also the optional ones.
+
+    A field that stays empty looks unfinished in the portal. The manufacturer's login makes both,
+    and BioT refuses personal fields from it, so those stay empty.
+    """
+    attributes = _without_personal(_attributes(entity, "regular"))
+    made = [_made_up(attribute) for attribute in attributes.values()]
+    return [{**signal, "at": moment} if "at" in signal else signal for signal in made if signal]
+
+
 def _record_values(record, entity):
-    """What the blueprint sends and the model takes, and the files that the record must have."""
+    """What the blueprint sends and the model takes, plain values for the other attributes, and the
+    files that the record must have."""
     attributes = _attributes(entity)
+    if entity.get("scope") == "global":
+        attributes = _without_personal(attributes)  # the manufacturer's login makes these
     values = [
         signal
         for signal in record["values"]
         if signal["key"] in attributes and _suits(signal, attributes[signal["key"]])
     ]
     there = {signal["key"] for signal in values}
-    missing = [a for key, a in attributes.items() if a.get("required") and key not in there]
-    return values + [signal for a in missing if (signal := _made_up_file(a))]
+    there |= set(record.get("empty", []))
+    missing = [a for key, a in attributes.items() if key not in there]
+    made = [_made_up(a) or (_made_up_file(a) if a.get("required") else None) for a in missing]
+    return values + [signal for signal in made if signal]
+
+
+def _title(label, room):
+    """The label, cut after a whole word when it is too long."""
+    if len(label) <= room:
+        return label
+    cut = label[: room + 1].rsplit(" ", 1)[0] if " " in label[: room + 1] else label
+    return cut[:room].strip()
+
+
+def record_names(records, entities, tails):
+    """{entity key: (how its records are called, names that older versions gave)}.
+
+    BioT takes 32 characters. `tails` holds the longest text that follows the name of each record.
+    """
+    names = {}
+    for record in records:
+        key = record["entity"]
+        room, code = NAME_LENGTH - len(tails[key]), m.digest(key)[:4]
+        name = record.get("name") or _title(entities[key]["label"], room)
+        if name.lower() in {other.lower() for other, _ in names.values()}:
+            name = f"{name[: room - 5].strip()} {code}"
+        names[key] = (name, () if record.get("name") else (key[:12], f"{key[:11]}_{code}"))
+    return names
 
 
 def _can_link(entity, targets):
@@ -144,9 +189,7 @@ def _own_records(simulator, entities):
     for key, entity in entities.items():
         if entity["kind"] == "record" and key not in listed:
             made = [_made_up(a) or _made_up_file(a) for a in entity.get("attributes", [])]
-            name = key if len(key) <= 12 else f"{key[:11]}_{m.digest(key)[:4]}"
-            values = [signal for signal in made if signal]
-            waiting.append({"entity": key, "name": name, "values": values})
+            waiting.append({"entity": key, "values": [signal for signal in made if signal]})
     targets = {"organization", *(["patient"] if "patient" in kinds.values() else [])}
     result = []
     while ready := next((r for r in waiting if _can_link(entities[r["entity"]], targets)), None):
@@ -156,18 +199,37 @@ def _own_records(simulator, entities):
     return result
 
 
+def _scenario_signal(signal, usual):
+    """The signal of a scenario, or None when it does not suit. `usual`: (attribute, normal signal).
+
+    A number that the customer turned into options, such as the result of a control, becomes an
+    option that differs from the normal one.
+    """
+    if all(_suits(signal, attribute) for attribute, _ in usual):
+        return signal
+    number = signal.get("mean", signal.get("value"))
+    if len(usual) != 1 or isinstance(number, (bool, str, type(None))):
+        return None
+    attribute, normal = usual[0]
+    if attribute["type"] != "single_select" or "value" not in normal:
+        return None
+    others = [o["key"] for o in attribute.get("options", []) if o["key"] != normal["value"]]
+    return {"key": signal["key"], "value": others[0]} if others else None
+
+
 def _scenarios(simulator, sent):
     """The scenarios that still change something. `sent`: (entity, signal) of all that is sent."""
     kept = {}
     for owner, signal in sent:
-        kept.setdefault(signal["key"], []).append(_attributes(owner)[signal["key"]])
+        kept.setdefault(signal["key"], []).append((_attributes(owner)[signal["key"]], signal))
     scenarios = []
     for scenario in simulator.get("scenarios", []):
-        override = [
-            signal
+        found = (
+            _scenario_signal(signal, kept[signal["key"]])
             for signal in scenario["override"]
-            if signal["key"] in kept and all(_suits(signal, a) for a in kept[signal["key"]])
-        ]
+            if signal["key"] in kept
+        )
+        override = [signal for signal in found if signal]
         if override:
             scenarios.append({**scenario, "override": override})
     return scenarios
@@ -196,6 +258,11 @@ def _fit_without_device(simulator, entities):
     )
 
 
+def _sendable(group, attributes):
+    """The manufacturer's login writes the summary and reads the status back: no personal fields."""
+    return attributes if group == "measurements" else _without_personal(attributes)
+
+
 def fit_simulator(simulator, model):
     entities = {entity["key"]: entity for entity in model["entities"]}
     if not m.has_device(model):
@@ -208,7 +275,7 @@ def fit_simulator(simulator, model):
         "summary": entities[session],
     }
     fitted = {
-        name: _group(simulator.get(name, []), _attributes(owners[name], role))
+        name: _group(simulator.get(name, []), _sendable(name, _attributes(owners[name], role)))
         for name, role in GROUPS
     }
     taken = _attributes(patient_entity)

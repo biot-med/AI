@@ -9,6 +9,26 @@
       "create"
     ]
   },
+  "optional": [
+    {
+      "parts": [
+        "control_event.control_value",
+        "analyzer_alert.measured_value"
+      ],
+      "without": "The alert does not show the measured value of the control, because that is not a number in your data model."
+    },
+    {
+      "parts": [
+        "test_result.result_flag.invalid",
+        "test_result.result_state.preliminary",
+        "test_result.measured_at",
+        "test_result.source_analyzer"
+      ],
+      "without": "It marks no results as invalid, because your data model has no result records that it can mark. A person has to stop the results.",
+      "title": "Alert after a failed control",
+      "purpose": "Raises an alert when a quality control fails."
+    }
+  ],
   "example": {
     "event": {
       "entity": "control_event",

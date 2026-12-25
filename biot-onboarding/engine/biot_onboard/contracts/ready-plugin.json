@@ -32,6 +32,45 @@
       "type": "integer",
       "minimum": 128
     },
+    "optional": {
+      "type": "array",
+      "description": "Parts that the plugin can do without. All others in samplePluginNeeds must be there.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "without": {
+            "type": "string",
+            "description": "What the plugin then does not do, for the customer.",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "description": "The title when a part is missing.",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "purpose": {
+            "type": "string",
+            "description": "The purpose when a part is missing.",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "parts",
+          "without"
+        ],
+        "additionalProperties": false
+      }
+    },
     "example": {
       "type": "object",
       "description": "Artificial data for the practice run, with the keys of the blueprint. @now-2h and @day-30d are times.",

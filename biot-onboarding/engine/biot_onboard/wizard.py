@@ -251,7 +251,7 @@ class Wizard:
         for item in items:
             if not item["ready"]:
                 item["prompt"] = shop.prompt(item["key"])
-        offered = {key: ready[key] for key in ("key", "title", "purpose")}
+        offered = {key: ready[key] for key in ("key", "title", "purpose", "limits")}
         offered |= {"when": plugins.when(ready["trigger"], shop.model), "missing": missing}
         return {
             "items": items,

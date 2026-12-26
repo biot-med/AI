@@ -37,6 +37,8 @@ You need:
 
 Then open an empty folder for your project and run `/biot-onboarding:start`, or `/biot-onboarding:wizard` if you prefer a graphical interface. Both use the same project folder, so you can change between them.
 
+New to BioT? Every step of the wizard explains its words in plain language, with links to the documentation and short videos.
+
 ## Without Claude Code
 
 The engine works alone. The wizard is the easiest way to use it. Run this in your project folder, with the path to this plugin:
@@ -56,7 +58,7 @@ Start from one of the blueprints in `engine/biot_onboard/blueprints/`, and write
 ## What it does with your data
 
 - The engine talks only to the BioT environment in your env file. It sends no usage data to anyone.
-- The wizard is a page that this engine serves on your own computer. Other computers cannot open it, and it loads nothing from the internet.
+- The wizard is a page that this engine serves on your own computer. Other computers cannot open it, and it loads nothing from the internet. A link to the documentation or to a video on YouTube opens only when you choose it.
 - Your conversation is handled by Claude under your own agreement with Anthropic. Do not put real patient data into it.
 - Your password stays in the env file. The access token is kept in `~/.biot/onboarding-tokens.json`, which only you can read, until it expires. The next command uses it, so that BioT does not block you for too many sign-ins. You can delete the file at any time. The state in `.biot/onboarding/` holds no secret.
 - The engine changes only what it created. It deletes only when you start again under "Your project" in the wizard: it shows the whole list, you type the number of objects, and it saves your work to a file first. If anybody else's data hangs on one of these objects, it deletes nothing and says what is in the way. In every other step it deletes nothing. One exception to "only what it created" is the Patient template: it adds attributes there, only with your explicit confirmation.

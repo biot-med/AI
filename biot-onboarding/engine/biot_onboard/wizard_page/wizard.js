@@ -1,5 +1,6 @@
 // The wizard's page. It asks and shows. Everything that decides or writes is on the other side.
 
+import { DOCS, videosFor, wordsFor } from "./help.js";
 import * as M from "./model.js";
 
 const main = document.getElementById("main");
@@ -466,7 +467,22 @@ function draw({ keep = false } = {}) {
 const afterDraw = [];
 
 function heading(title, text) {
-  return h("header", { class: "heading" }, h("h1", {}, title), h("p", {}, text));
+  return h("header", { class: "heading" }, h("h1", {}, title), h("p", {}, text), help());
+}
+
+// For somebody who does not know BioT yet. Closed at first, and it stays as the user left it.
+function help() {
+  const words = wordsFor(app.step, { device: !app.profile || M.hasDevice(app.profile) });
+  if (!words.length) return null;
+  const step = app.step;
+  const open = (app.sticky.help ||= new Set());
+  const link = (address, text, label) => h("a", { href: address, target: "_blank", rel: "noreferrer", "aria-label": `${label}. Opens in a new tab` }, text);
+  return h("details", { class: "help", open: open.has(step), ontoggle: (event) => { if (event.target.open) open.add(step); else open.delete(step); } },
+    h("summary", {}, "New to BioT? The words on this page"),
+    videosFor(step).map(({ title, length, address }) => h("p", { class: "help-video" }, link(address, `Watch: ${title} (${length})`, `Video: ${title}`))),
+    h("dl", {}, words.map(({ word, text, page }) => h("div", {},
+      h("dt", {}, word),
+      h("dd", {}, text, page && [" ", link(DOCS + page, "Read more", `${word} in the documentation`)])))));
 }
 
 function foot(next, { label = "Continue", disabled, work, kind = "primary" } = {}) {

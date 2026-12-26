@@ -47,6 +47,7 @@ ASSETS = {
     "/wizard.css": ("wizard.css", "text/css; charset=utf-8"),
     "/wizard.js": ("wizard.js", "text/javascript; charset=utf-8"),
     "/model.js": ("model.js", "text/javascript; charset=utf-8"),
+    "/help.js": ("help.js", "text/javascript; charset=utf-8"),
     "/logo.png": ("logo.png", "image/png"),
     "/icon.png": ("icon.png", "image/png"),
 }

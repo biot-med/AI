@@ -10,6 +10,7 @@ import hashlib
 import http.client
 import json
 import os
+import secrets
 import stat
 import time
 import urllib.error
@@ -60,6 +61,31 @@ class WriteUnclear(BiotError):
     """The write gave no clear answer and a read does not show it. Run the command again."""
 
 
+def change_login(path, values, gone=()):
+    """Change these lines of the env file, take out the `gone` ones, and keep the others. Only the
+    user can read the file."""
+    path = Path(path).expanduser()
+    if path.is_symlink():
+        path = path.resolve()
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+
+    def key_of(line):
+        return line.strip().removeprefix("export ").partition("=")[0].strip()
+
+    kept = [line for line in lines if key_of(line) not in {*values, *gone}]
+    text = "\n".join([*kept, *(f"{key}={value}" for key, value in values.items())]) + "\n"
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    file = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(file, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
 class EnvironmentProvider(Protocol):
     """Port that supplies an environment (OB-11). A `tenant` adapter can follow later."""
 
@@ -108,6 +134,16 @@ class ExistingEnvironment:
     def credentials(self):
         user, password = LOGINS[self._login]
         return self._need(user), self._need(password)
+
+    def has_login(self):
+        user, password = LOGINS[self._login]
+        return bool(self._values.get(user) and self._values.get(password))
+
+    def passwords(self):
+        """Every password in the file and every saved token, to check that none of them ends up
+        somewhere else. A short word would be found by chance."""
+        found = [v for k, v in self._values.items() if k.endswith("_PASS") and len(v) >= 8]
+        return found + [item["token"] for item in self._tokens().values()]
 
     # The token of an earlier command. BioT allows about 10 sign-ins in 10 minutes, and first data
     # takes about as many commands. The file has the protection of the env file (mode 600).
@@ -299,6 +335,16 @@ class Environment:
             raise BiotError(f"{self.url} is not the address of a BioT API. Check it")
         if status == 429 or not isinstance(answer, dict):
             raise BiotError(f"the proxy stopped the sign-in ({status}). Try again in ten minutes")
+        if "CAPTCHA" in str(answer.get("code")):
+            raise BiotError(
+                "BioT asks for a CAPTCHA at each sign-in here, and only a person in a browser can "
+                "answer it. Ask your BioT contact how this tool can sign in to this environment"
+            )
+        if status == 200 and answer.get("mfaRequired"):
+            raise BiotError(
+                "this login needs a second factor, a code by SMS or email, and this tool cannot "
+                "enter it. Ask your BioT contact for a login that this tool can use"
+            )
         if status != 200:
             raise BiotError(
                 f"sign-in failed ({status}, {answer.get('code')}). Check the login in the env file"
@@ -332,9 +378,9 @@ class Environment:
         return place["id"]
 
     def read_back(self, id_, content):
-        """Whether BioT holds this file: there, missing, damaged, or unattached (seen live: 409
-        until an entity refers to it). Stops when it cannot tell."""
-        path = f"{FILES}/{id_}/download"
+        """Whether BioT holds this file: there, missing, damaged, blocked, or unattached (seen
+        live: 409 until an entity refers to it). Stops when it cannot tell."""
+        path, scanning = f"{FILES}/{id_}/download", False
         for wait in (2, 5, 10, 0):
             status, answer = self.try_get(path)
             if status == 404:
@@ -349,8 +395,15 @@ class Environment:
                 if status == 200:
                     return "there" if found == content else "damaged"
             elif 400 <= status < 500:
-                raise ApiError("GET", path, status, answer)
+                code = (answer or {}).get("code") if isinstance(answer, dict) else None
+                if code == "FILE_BLOCKED":  # both since 2.4.4
+                    return "blocked"
+                scanning = code == "FILE_BEING_SCANNED"
+                if not scanning:
+                    raise ApiError("GET", path, status, answer)
             self._sleep(wait)
+        if scanning:
+            return "there"  # a long scan has to do, like a missing link before 2.4.4
         raise BiotError(f"BioT stored the file but does not show it now ({status}). Run again")
 
     def call_plugin(self, address):

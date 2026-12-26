@@ -106,6 +106,18 @@
                   "null"
                 ]
               },
+              "seen": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seenBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "sent": {
                 "type": "string",
                 "minLength": 1,
@@ -125,6 +137,14 @@
               "enabled"
             ],
             "additionalProperties": false
+          },
+          "created": {
+            "const": true,
+            "description": "Organizations only: this project created it, so starting again may delete it. Missing when it existed before."
+          },
+          "claimed": {
+            "const": true,
+            "description": "Only a loaded file says that this project created it, and that file was not saved on this computer."
           },
           "httpStatus": {
             "type": [

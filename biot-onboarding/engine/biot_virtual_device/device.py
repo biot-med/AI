@@ -774,9 +774,20 @@ class VirtualDevice:
         for name, file in files.items():
             body[name] = {"id": self._file(env, f"{body['_name']} {name}", file)}
         live = self._create(env, "generic-entity", body["_name"], path, body, existing)
+        changed = {k: body[k] for k in files if (live.get(k) or {}).get("id") != body[k]["id"]}
+        if changed:  # an earlier run stored the record, and its file had to be sent again
+            self._exchange(env, f"{search}/{live['_id']}", changed)
         for name, file in files.items():
             self._check_file(env, f"{body['_name']} {name}", file)
         return live
+
+    def _exchange(self, env, path, files):
+        def landed(answer):
+            live = env.get(path)
+            same = all((live.get(k) or {}).get("id") == v["id"] for k, v in files.items())
+            return live if same else None
+
+        env.write("PATCH", path, files, landed)
 
     def _file(self, env, name, file):
         """The id of this file in BioT. One that an earlier run stored is used again.
@@ -797,6 +808,11 @@ class VirtualDevice:
         if entry["state"] == "verified":
             return
         found = env.read_back(entry["id"], file.content)
+        if found == "blocked":
+            raise BiotError(
+                f"BioT scanned the file {file.name} and blocked it, so nobody can open it. Run "
+                f"the command again to send it once more"
+            )
         if found != "there":
             raise BiotError(f"the file {file.name} does not read back as it was sent ({found})")
         body = {"name": file.name, "size": len(file.content)}

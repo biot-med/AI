@@ -13,6 +13,25 @@
     "capabilities": {
       "$ref": "plan.json#/$defs/capabilities"
     },
+    "loadedFrom": {
+      "type": "object",
+      "description": "The file with saved work that this project goes on from.",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "file",
+        "at"
+      ],
+      "additionalProperties": false
+    },
     "milestones": {
       "type": "object",
       "additionalProperties": {

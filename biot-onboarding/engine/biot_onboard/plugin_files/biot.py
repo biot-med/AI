@@ -260,10 +260,12 @@ class Biot:
         path = f"/file/v1/files/{_quoted(id_)}/download"
         for wait in (2, 5, 10, 0):
             status, answer = self._call("GET", path)
-            self._need(status, answer, "GET", "file")
-            if answer.get("signedUrl"):
-                break
-            time.sleep(wait)  # BioT still scans the file
+            scanning = status == 409 and (answer or {}).get("code") == "FILE_BEING_SCANNED"
+            if not scanning:  # BioT 2.4.4 and later say it. Before, the link is missing
+                self._need(status, answer, "GET", "file")
+                if answer.get("signedUrl"):
+                    break
+            time.sleep(wait)
         else:
             raise RuntimeError("BioT gives no link for this file yet")
         # The link leads to the file storage and is a secret. The token stays out of the call.

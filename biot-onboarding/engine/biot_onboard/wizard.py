@@ -10,15 +10,16 @@ Host and Origin checks keep other web pages out, also ones whose name was pointe
 """
 
 import argparse
+import base64
 import contextlib
 import hashlib
 import hmac
 import io
 import json
-import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -28,11 +29,11 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from biot_onboard import blueprint, cli, lint, plugins, verify, versions
+from biot_onboard import blueprint, cli, lint, plugins, saving, verify, versions
 from biot_onboard import extend as extras
 from biot_onboard import handover as drafts
 from biot_onboard import profile as profiles
-from biot_onboard.env import LOGINS, BiotError, ExistingEnvironment
+from biot_onboard.env import LOGINS, BiotError, ExistingEnvironment, change_login
 from biot_onboard.model import names as platform_names
 from biot_onboard.plan import PlanError
 from biot_onboard.profile import explicit
@@ -61,7 +62,9 @@ HEADERS = {
 KEY_HEADER = "X-Wizard-Key"
 VERSION_HEADER = "X-Wizard-Version"  # of the profile that a change started from
 REMOVAL_HEADER = "X-Wizard-Removal"  # the user said yes to a removal
+NAME_HEADER = "X-Wizard-File"  # the name of a file with saved work, percent-encoded
 LARGEST_REQUEST = 1_000_000
+INCOMING = "incoming"  # in .biot/onboarding/, for a file that the browser sent
 IDLE_SECONDS = 2 * 3600  # an open page asks once a minute, so this means that it is closed
 PLUGIN_STEPS = (
     "deploy",
@@ -125,7 +128,7 @@ def version_of(profile):
 
 
 def save_login(path, values):
-    """Change these lines of the env file and keep the others. Only the user can read the file."""
+    """Check what the user typed, then change these lines of the env file."""
     for value in values.values():
         if not isinstance(value, str) or not value.strip():
             raise Refused(400, "Fill in every field")
@@ -133,26 +136,27 @@ def save_login(path, values):
             raise Refused(400, "A value must be one line")
         if value != value.strip().strip("\"'"):
             raise Refused(400, "A value cannot start or end with a space or a quotation mark")
-    path = Path(path).expanduser()
-    if path.is_symlink():
-        path = path.resolve()
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    change_login(path, values)
 
-    def key_of(line):
-        return line.strip().removeprefix("export ").partition("=")[0].strip()
 
-    kept = [line for line in lines if key_of(line) not in values]
-    text = "\n".join([*kept, *(f"{key}={value}" for key, value in values.items())]) + "\n"
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
-    file = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(file, "w", encoding="utf-8") as stream:
-            stream.write(text)
-        os.replace(temporary, path)
-    except OSError:
-        temporary.unlink(missing_ok=True)
-        raise
+SECTIONS = {
+    "Deletes": "deletes",
+    "Stays in BioT": "stays",
+    "Nothing was deleted. This is in the way": "reasons",
+    "This file holds": "holds",
+    "Check this first": "checks",
+}
+
+
+def sections(lines):
+    """What `load` and `remove` list, by the heading above it."""
+    parts, place = {name: [] for name in SECTIONS.values()}, None
+    for line in lines:
+        if line.startswith("  ") and place:
+            parts[place].append(line.strip())
+        elif not line.startswith("  "):
+            place = next((name for head, name in SECTIONS.items() if line.startswith(head)), None)
+    return parts
 
 
 class Job(io.TextIOBase):
@@ -190,6 +194,7 @@ class Wizard:
         self.job = None
         self._preview = None  # what the page showed before "Send first data", and for which answers
         self._plugin_preview = None  # the same, before a plugin is deployed, tested or turned off
+        self._project_preview = None  # the same, before a file is loaded or everything is deleted
         self._lock = threading.Lock()
 
     # What the page shows
@@ -284,6 +289,12 @@ class Wizard:
             return None
         return {key: self._preview[key] for key in ("id", "lines")}
 
+    def _shown_project_preview(self):
+        shown = self._project_preview
+        if not shown or shown["situation"] != self._situation():
+            return None
+        return {key: shown[key] for key in ("id", "step", "parts", "file", "empty")}
+
     def _documents(self):
         found = {}
         for folder in DOCUMENTS:
@@ -312,6 +323,9 @@ class Wizard:
             "plugins": self._plugins() if settled else None,
             "mqtt": mqtt.available(),
             "documents": self._documents(),
+            "saved": saving.listed(self.project),
+            "loadedFrom": state.get("loadedFrom"),
+            "projectPreview": self._shown_project_preview(),
             "job": self.job.shown() if self.job else None,
         }
 
@@ -363,7 +377,24 @@ class Wizard:
             raise Refused(404, "There is no such document")
         return {"text": (self.project / folder / name).read_text(encoding="utf-8")}
 
+    def saved_file(self, name):
+        if name not in saving.listed(self.project):
+            raise Refused(404, "There is no such file")
+        return (self.project / saving.FOLDER / name).read_bytes()
+
     # What the page changes
+
+    def receive(self, name, data):
+        """Keep a file that the browser sent, until the user has seen what is in it."""
+        with self._lock:
+            self._idle()
+            saving.read(data)
+            name = re.sub(r"[^\w .+()-]", "_", Path(name).name).lstrip(".-")[-120:] or "work.zip"
+            folder = self.store.folder / INCOMING
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+            (folder / name).write_bytes(data)
+        return {"file": name}
 
     def _idle(self):
         if self.job and self.job.code is None:
@@ -474,6 +505,34 @@ class Wizard:
             return [["simulate", "--apply", *again], ["verify"]]
         if action == "confirm":
             return [["confirm", text("milestone"), f"--note={text('note')}"]]
+        if action == "save":
+            return [["save"]]
+        if action == "load-look":
+            name, received = text("file"), self.store.folder / INCOMING
+            places = [self.project / saving.FOLDER / n for n in saving.listed(self.project)]
+            if options.get("received") is True:
+                places = list(received.glob("*")) if received.is_dir() else []
+            path = next((p for p in places if p.name == name), None)
+            if not path:
+                raise Refused(404, "There is no such file")
+            return [["load", str(path)]]
+        if action == "remove-look":
+            if self.read_only:
+                raise Refused(403, "This wizard was started read-only, so it deletes nothing")
+            return [["remove", *(["--empty"] if options.get("empty") is True else [])]]
+        if action in ("load-go", "remove-go"):
+            step, shown = action.removesuffix("-go"), self._shown_project_preview()
+            if step == "remove":
+                confirmed()
+            if not shown or shown["step"] != step or options.get("preview") != shown["id"]:
+                raise Refused(409, "Something has changed since. Look at it again first")
+            words = [*self._project_preview["words"], "--apply"]
+            if step == "remove":
+                number = len(shown["parts"]["deletes"])
+                if options.get("number") != number:
+                    raise Refused(400, f"Type the number of objects in the list: {number}")
+                words += [f"--confirm={number}", f"--list={self._project_preview['code']}"]
+            return [words]
         if action == "mqtt":
             confirmed()
             return []
@@ -529,6 +588,20 @@ class Wizard:
                 shown = {"id": secrets.token_hex(16), "lines": lines, "situation": situation}
                 shown["again"] = "--again" in commands[0]
                 self._preview = shown if lines else None
+            if job.name in ("load-look", "remove-look"):
+                step, parts = job.name.removesuffix("-look"), sections(job.lines)
+                shown = {"id": secrets.token_hex(16), "step": step, "parts": parts}
+                shown |= {"situation": situation, "words": commands[0]}
+                shown |= {"file": Path(commands[0][1]).name if step == "load" else None}
+                shown |= {"empty": "--empty" in commands[0]}
+                start = "The code of this list is "
+                shown["code"] = next(
+                    (x[len(start) :] for x in job.lines if x.startswith(start)), ""
+                )
+                known = code == 0 or bool(parts["reasons"])  # what is in the way is an answer too
+                self._project_preview = shown if known else None
+            if job.name in ("load-go", "remove-go") and code == 0:
+                self._project_preview = None  # it is done
             if job.name == "plugin-look":
                 lines = [line.strip() for line in job.lines if line.startswith("  ")]
                 shown = {"id": secrets.token_hex(16), "lines": lines, "situation": situation}
@@ -631,6 +704,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (PAGE / name).read_bytes(), kind)
         self._answer(lambda: self._read(url))
 
+    def _file(self):
+        """A file with saved work. It is no JSON, and may be larger than any other request."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= saving.LARGEST:
+            self.close_connection = True
+            raise Refused(413, "This file is empty or too large for a project")
+        if self.headers.get("Content-Type") != "application/zip":
+            raise Refused(415, "This is not a file with saved work")
+        name = urllib.parse.unquote(self.headers.get(NAME_HEADER) or "")
+        return self.server.wizard.receive(name, self.rfile.read(length))
+
     def _read(self, url):
         self._check_key()
         wizard, query = self.server.wizard, dict(urllib.parse.parse_qsl(url.query))
@@ -640,6 +727,9 @@ class Handler(BaseHTTPRequestHandler):
             return wizard.blueprints()
         if url.path == "/api/job":
             return wizard.job.shown() if wizard.job else None
+        if url.path == "/api/saved":
+            data = wizard.saved_file(query.get("name"))
+            return {"zip": base64.b64encode(data).decode()}
         if url.path == "/api/document":
             return wizard.document(query.get("folder"), query.get("name"))
         raise Refused(404, "There is no such page")
@@ -659,6 +749,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/enter":
             return self._enter()
         self._check_key()
+        if self.path == "/api/receive":
+            return self._file()
         wizard, body, path = self.server.wizard, self._body(), self.path
         if path == "/api/look":
             return wizard.look(body)

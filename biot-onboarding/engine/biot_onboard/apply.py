@@ -427,7 +427,7 @@ def create_organization(env, store, name, admin, apply=False, say=lambda line: N
         user = env.get(f"/organization/v1/users/organizations/{user_id}") if user_id else {}
         return (user.get("_email") or "").lower() == admin["email"].lower()
 
-    def item(id_, state):
+    def item(id_, state, **more):
         """The record holds no email address: the hash covers the name only."""
         return {
             "kind": "organization",
@@ -437,20 +437,25 @@ def create_organization(env, store, name, admin, apply=False, say=lambda line: N
             "state": state,
             "readBack": [],
             "writtenAt": now(),
+            **more,
         }
 
     live = existing()
     if adopt:
         if not live or not is_new(live):
             raise PlanError(f"there is no organization {name} with this administrator")
-        put(record, item(live["_id"], "verified"))
+        ours = find(record, "organization", name) or {}
+        own = {"created": True} if ours.get("created") and ours["id"] == live["_id"] else {}
+        put(record, item(live["_id"], "verified", **own))
         store.save("deployment-record", record)
         say(f"{name} is now part of this project. Nothing was sent to BioT")
         return live["_id"]
     if live:
         ours = find(record, "organization", name)
         if ours and (ours["id"] == live["_id"] if ours["id"] else is_new(live)):
-            put(record, {**ours, "id": live["_id"], "state": "verified"})
+            # Without an id, the answer to our own call was unclear. A loaded file is no such call.
+            made = {} if ours["id"] or ours.get("claimed") else {"created": True}
+            put(record, {**ours, **made, "id": live["_id"], "state": "verified"})
             store.save("deployment-record", record)
             say(f"{name} exists already. No email is sent")
             return live["_id"]
@@ -486,6 +491,6 @@ def create_organization(env, store, name, admin, apply=False, say=lambda line: N
         remove(record, "organization", name)
         store.save("deployment-record", record)
         raise
-    put(record, {**item(live["_id"], "verified"), "httpStatus": status})
+    put(record, item(live["_id"], "verified", created=True, httpStatus=status))
     store.save("deployment-record", record)
     return live["_id"]

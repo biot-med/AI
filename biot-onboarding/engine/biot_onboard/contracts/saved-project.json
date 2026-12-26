@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a saved project says about itself",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "format": {
+      "const": "biot-onboarding-project"
+    },
+    "savedAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "product": {
+      "type": "string"
+    },
+    "apiUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The environment that the record of the project belongs to."
+    },
+    "mark": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Made with a key of the computer that saved it. Shows that computer that nobody has changed the file."
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "format",
+    "savedAt",
+    "product",
+    "apiUrl"
+  ],
+  "additionalProperties": false
+}

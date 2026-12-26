@@ -13,7 +13,9 @@ Read the engine's message to the user first. It usually names the fix.
 | `needs a real value`, or `BioT would refuse these values` | The virtual device cannot make up a value for a field of the model, and it has sent nothing. Make the field optional in the profile, or leave first data to the real device |
 | `the profile changed since the plan was made` | Run `plan` again and show the user the new plan |
 | `CONFLICT` in the plan | A template or an attribute with this name exists and is not from this project. Choose another prefix, or ask the owner of the environment |
-| `this project's record belongs to` another address | Each environment needs its own project folder. Do not copy `.biot/onboarding/` |
+| `this project's record belongs to` another address | Each environment needs its own project folder. To take the work along, use `save` here and `load` there. Do not copy `.biot/onboarding/` |
+| `This is in the way` when starting again | Nothing was deleted. Something that this project did not create hangs on its objects. The message names it. The user settles it in the BioT Console, then looks again |
+| `BioT refused to delete` | The run stopped there. Look again: the list shows what is left, and goes on from there |
 | The message asks for `--confirm-permanent` | Show the user the list of permanent choices, and ask |
 | The virtual device needs MQTT | Run the install command of the message. It writes only to `~/.biot/python` |
 | A step for the portal says `by hand` | The environment has no Portal Builder API. The user follows the printed steps in the BioT Console and then confirms M8 |

@@ -78,11 +78,11 @@ Exact request shapes, curl commands, and a ready Postman collection outline: `re
 Do not declare a deployment done until the plugin has demonstrably run once:
 
 1. Trigger the subscribed event (create/update the subscribed entity, call the intercepted API, or wait one cron tick).
-2. Console → Settings → Plugins → your plugin → ⋮ → **View Logs** (opens CloudWatch). Open the newest log stream; look for the seed's `got event` line (or your own first log line).
+2. Console → Settings → Plugins → your plugin → ⋮ → **View Logs** (opens CloudWatch). Open the newest log stream; look for the seed's `got event` line, which shows only the event type and the entity ID (or your own first log line). If that line prints the whole event, the plugin was built from an older seed: change it to log only the event type and the entity ID, because the event contains the access token and may contain patient data.
 3. Confirm the effect: the entity change, the modified response, or the side effect your `perform` code produces.
 4. If nothing arrives in the logs within ~2 minutes, go to troubleshooting — a plugin that registers but never fires is almost always a subscriptions problem.
 
-Logging from plugin code is just `print(...)` (Python) / `console.log(...)` (Node) — the platform routes stdout to CloudWatch. For searching across many invocations use CloudWatch Logs Insights.
+Logging from plugin code is just `print(...)` (Python) / `console.log(...)` (Node) — the platform routes stdout to CloudWatch. Never log the whole event, tokens, secrets or patient data; log the event type and entity IDs instead. For searching across many invocations use CloudWatch Logs Insights.
 
 ### 6. Update an existing plugin
 
